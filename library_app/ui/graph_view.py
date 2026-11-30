@@ -246,10 +246,10 @@ class GraphViewWidget(QWidget):
         cluster_palette = [
             t.meter_d,
             t.meter_c,
-            t.meter_k,
-            t.signal,
-            t.accent,
             t.edge_struct,
+            t.node_stroke,
+            t.text_dim,
+            t.muted,
         ]
         cluster_font = QFont(t.mono)
         cluster_font.setPixelSize(9)
@@ -267,7 +267,7 @@ class GraphViewWidget(QWidget):
             if cluster_id is not None:
                 stroke = QColor(cluster_palette[cluster_id % len(cluster_palette)])
             if hover:
-                stroke = QColor(t.signal)
+                stroke = QColor(t.accent)
             if node.doc_id in self._path_nodes:
                 stroke = QColor(t.accent)
             p.setBrush(fill)

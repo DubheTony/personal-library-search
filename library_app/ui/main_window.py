@@ -30,7 +30,8 @@ from ..models import (
     SearchResult,
     TreeItem,
 )
-from ..theme import build_qss, THEMES
+from ..theme import build_qss, THEMES, register_fonts
+from ..usage import UsageStore, default_usage_path
 from .views import (
     DirectoryView,
     DocumentView,
@@ -38,6 +39,8 @@ from .views import (
     RecommendView,
     SearchView,
 )
+from .animated import FadeStack
+from .cut_corner import CutCornerFilter
 from .widgets import (
     LogoMark,
     RailButton,
@@ -61,9 +64,11 @@ RAIL_ITEMS = [
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, service) -> None:
+    def __init__(self, service, usage_store: UsageStore | None = None) -> None:
         super().__init__()
+        register_fonts()
         self.service = service
+        self.usage = usage_store or UsageStore(default_usage_path())
         self.summary: LoadSummary = service.load()
         self.tree_root: TreeItem = service.get_tree()
         self.all_docs: list[DocumentModel] = service.list_folder("")
@@ -108,10 +113,12 @@ class MainWindow(QMainWindow):
         else:
             self.resize(1440, 900)
         self._build()
-        self._apply_theme(self.theme_key, first=True)
+        self._cut_filter = CutCornerFilter(self)
         app = QApplication.instance()
         if app is not None:
+            app.installEventFilter(self._cut_filter)
             app.installEventFilter(self)
+        self._apply_theme(self.theme_key, first=True)
 
     # ============================================================
     # 构建
@@ -132,7 +139,7 @@ class MainWindow(QMainWindow):
         body_lay.setSpacing(0)
         body_lay.addWidget(self._build_rail())
 
-        self.workspace = QStackedWidget()
+        self.workspace = FadeStack()
         self.workspace.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.directory_view = DirectoryView(self)
         self.search_view = SearchView(self)
@@ -294,6 +301,7 @@ class MainWindow(QMainWindow):
             btn.set_theme(self.theme)
         self.theme_switcher.set_current(key, self.theme)
         self.view.set_theme(self.theme)
+        self.workspace.set_theme(self.theme)
         self.toast.set_theme(self.theme)
         for view in (
             self.directory_view,
@@ -460,6 +468,7 @@ class MainWindow(QMainWindow):
             self.highlight_terms = None
             self.selected_result_id = None
         doc = self.service.get_document(doc_id)
+        self.usage.record_open(doc.relative_path)
         hits = None
         if self.highlight_terms:
             hit_doc = next((r for r in self.results if r.doc_id == doc_id), None)
@@ -475,7 +484,7 @@ class MainWindow(QMainWindow):
         self.workspace.setCurrentWidget(target)
         self.doc_open = False
         if target is self.directory_view:
-            self.directory_view.refresh_tree()
+            self.directory_view.follow_last_opened()
         self._check_rail_for_view(target)
         self._update_status()
 
@@ -497,6 +506,20 @@ class MainWindow(QMainWindow):
         self.workspace.setCurrentWidget(self.recommend_view)
         self._update_status()
         title = self.docs_by_id[self.doc_id].title
+        self.toast.show_message(f"推荐起点已改为《{title}》，列表和关系图已重算")
+
+    def set_start_for_doc(self, doc_id: int) -> None:
+        if doc_id not in self.docs_by_id:
+            return
+        self.doc_id = doc_id
+        self.center_id = doc_id
+        self._refresh_recommend()
+        self.mode = "recommend"
+        self.doc_open = False
+        self._check_rail("recommend")
+        self.workspace.setCurrentWidget(self.recommend_view)
+        self._update_status()
+        title = self.docs_by_id[doc_id].title
         self.toast.show_message(f"推荐起点已改为《{title}》，列表和关系图已重算")
 
     def open_freq_for_doc(self) -> None:
@@ -527,6 +550,7 @@ class MainWindow(QMainWindow):
 
     def select_folder(self, path: str) -> None:
         self.set_current_folder(path)
+        self.directory_view.refresh()
 
     def toggle_folder(self, path: str) -> None:
         if path in self.expanded:
@@ -665,12 +689,19 @@ class MainWindow(QMainWindow):
             ("Ctrl+1", lambda: self.set_mode("folder")),
             ("Ctrl+2", lambda: self.set_mode("frequency")),
             ("Ctrl+3", lambda: self.set_mode("recommend")),
+            ("F11", self.toggle_fullscreen),
         ]
         for seq, slot in bindings:
             shortcut = QShortcut(QKeySequence(seq), self)
             shortcut.setContext(Qt.ApplicationShortcut)
             shortcut.activated.connect(slot)
             self._shortcuts.append(shortcut)
+
+    def toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
 
     def _escape_action(self) -> None:
         if self._issue_popup is not None and self._issue_popup.isVisible():
@@ -679,6 +710,8 @@ class MainWindow(QMainWindow):
             self.go_back_from_document()
         elif self.workspace.currentWidget() is self.search_view:
             self.close_search()
+        elif self.isFullScreen():
+            self.showNormal()
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Slash:

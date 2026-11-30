@@ -6,13 +6,16 @@ from __future__ import annotations
 
 import heapq
 import html
+import math
 import re
+from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QRectF, QTimer, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetrics,
     QPainter,
     QPen,
     QTextBlockFormat,
@@ -22,8 +25,11 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QFrame,
+    QGraphicsOpacityEffect,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -46,6 +52,7 @@ from ..models import (
     WordCount,
 )
 from ..theme import Theme
+from .animated import FadeStack
 from .graph_view import GraphViewWidget
 from .widgets import ClickableCard, clear_layout
 
@@ -87,13 +94,13 @@ def doc_html(doc: DocModel, theme: Theme, title_spans=None, body_spans=None) -> 
                     local_spans.append(Span(span.start - offset, span.end - offset))
         content = html_with_spans(paragraph, local_spans, theme)
         body_html.append(
-            f'<p style="margin:0 0 14px 0;text-align:justify;">{content}</p>'
+            f'<p style="margin:0 0 16px 0;text-align:justify;">{content}</p>'
         )
     return f"""
     <html><body style="font-family:{theme.serif};color:{theme.text};">
-      <h1 style="font-family:{theme.serif};font-size:24px;font-weight:600;
+      <h1 style="font-family:{theme.serif};font-size:26px;font-weight:600;
                  color:{theme.text};margin:0 0 18px 0;">{title_html}</h1>
-      <div style="font-family:{theme.serif};font-size:15px;color:{theme.text};">
+      <div style="font-family:{theme.serif};font-size:16px;color:{theme.text};">
         {''.join(body_html)}
       </div>
     </body></html>
@@ -145,20 +152,132 @@ def _scroll_host(parent: QWidget) -> tuple[QScrollArea, QWidget, QVBoxLayout]:
 
 
 
+
+
+class FormatBar(QWidget):
+    """格式分布的紧凑堆叠条：Markdown / 文本 / Word。"""
+
+    LABELS = {".md": "Markdown", ".txt": "文本", ".docx": "Word"}
+    ORDER = (".md", ".txt", ".docx")
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._counts: dict[str, int] = {}
+        self._theme: Optional[Theme] = None
+        self._progress = 1.0
+        self._pending = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._tick)
+        self.setMinimumHeight(48)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def set_counts(self, counts: dict[str, int]) -> None:
+        self._counts = dict(counts)
+        self._progress = 0.0
+        self._pending = True
+        self._timer.stop()
+        if self.isVisible():
+            self.animate()
+        else:
+            self.update()
+
+    def animate(self) -> None:
+        self._progress = 0.0
+        self._pending = False
+        self._timer.start()
+        self.update()
+
+    def _tick(self) -> None:
+        self._progress = min(1.0, self._progress + 0.07)
+        if self._progress >= 1.0:
+            self._timer.stop()
+        self.update()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._pending:
+            self.animate()
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        theme = self._theme
+        if theme is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        total = sum(self._counts.values())
+        if total <= 0:
+            p.setPen(QColor(theme.muted))
+            p.setFont(QFont(theme.sans, 10))
+            p.drawText(self.rect(), Qt.AlignCenter, "暂无文档")
+            p.end()
+            return
+        width = self.width()
+        bar_height = 8.0
+        colors = {
+            ".md": QColor(theme.accent),
+            ".txt": QColor(theme.signal),
+            ".docx": QColor(theme.text_dim),
+        }
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.line))
+        p.drawRoundedRect(QRectF(0, 2, width, bar_height), 4, 4)
+        x = 0.0
+        for suffix in self.ORDER:
+            count = self._counts.get(suffix, 0)
+            if count <= 0:
+                continue
+            segment = width * count / total * self._progress
+            p.setBrush(colors[suffix])
+            p.drawRect(QRectF(x, 2, segment, bar_height))
+            x += segment
+        legend = []
+        for suffix in self.ORDER:
+            count = self._counts.get(suffix, 0)
+            if count:
+                legend.append(f"{self.LABELS[suffix]} {count}")
+        p.setFont(QFont(theme.mono, 9))
+        p.setPen(QColor(theme.muted))
+        p.drawText(
+            QRectF(0, 14, width, 16),
+            Qt.AlignLeft | Qt.AlignVCenter,
+            " · ".join(legend) if legend else "暂无文档",
+        )
+        p.end()
+
+
 class DirectoryTree(QWidget):
-    """文件夹与文档合在同一棵树里；文件夹负责导航，文档打开阅读页。"""
+    """文件夹与文档合在同一棵树里；单击文档预览，双击打开。"""
+
+    folder_selected = Signal(str)
+    folder_toggled = Signal(str)
+    doc_selected = Signal(int)
+    doc_activated = Signal(int)
 
     def __init__(self, controller, parent=None) -> None:
         super().__init__(parent)
         self.c = controller
+        self._active_doc_id = controller.doc_id
+        self._doc_cards: dict[int, ClickableCard] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         self.scroll, self.host, self.tree_lay = _scroll_host(self)
         lay.addWidget(self.scroll)
 
+    def set_active_doc(self, doc_id: int | None) -> None:
+        self._active_doc_id = doc_id
+        for item_id, card in self._doc_cards.items():
+            card.set_active(item_id == doc_id)
+
     def rebuild(self) -> None:
         clear_layout(self.tree_lay)
+        self._doc_cards = {}
+
         root = ClickableCard("TreeRow")
         root.setProperty("kind", "folder")
         root.set_active(self.c.folder == "")
@@ -174,7 +293,7 @@ class DirectoryTree(QWidget):
         row.addWidget(name, 1)
         row.addWidget(count)
         root.setFixedHeight(26)
-        root.clicked.connect(lambda: self.c.set_current_folder(""))
+        root.clicked.connect(lambda: self.folder_selected.emit(""))
         self.tree_lay.addWidget(root)
 
         def walk(node: TreeItem, depth: int) -> None:
@@ -193,7 +312,7 @@ class DirectoryTree(QWidget):
                     caret.setFixedWidth(13)
                     caret.setCursor(Qt.PointingHandCursor)
                     caret.clicked.connect(
-                        lambda checked=False, p=child.relative_path: self.c.toggle_folder(p)
+                        lambda checked=False, p=child.relative_path: self.folder_toggled.emit(p)
                     )
                     name = QLabel(child.name)
                     name.setObjectName("TreeName")
@@ -207,7 +326,7 @@ class DirectoryTree(QWidget):
                     lay.addWidget(count)
                     card.setFixedHeight(26)
                     card.clicked.connect(
-                        lambda p=child.relative_path: self.c.set_current_folder(p)
+                        lambda p=child.relative_path: self.folder_selected.emit(p)
                     )
                     self.tree_lay.addWidget(card)
                     if expanded:
@@ -215,7 +334,7 @@ class DirectoryTree(QWidget):
                 else:
                     card = ClickableCard("TreeRow")
                     card.setProperty("kind", "doc")
-                    card.set_active(child.doc_id == self.c.doc_id)
+                    card.set_active(child.doc_id == self._active_doc_id)
                     lay = QHBoxLayout(card)
                     lay.setContentsMargins(6 + depth * 12 + 13, 0, 6, 0)
                     lay.setSpacing(5)
@@ -229,158 +348,31 @@ class DirectoryTree(QWidget):
                     lay.addWidget(name, 1)
                     card.setFixedHeight(26)
                     card.clicked.connect(
-                        lambda d=child.doc_id: self.c.open_doc(d)
+                        lambda d=child.doc_id: self.doc_selected.emit(d)
+                    )
+                    card.double_clicked.connect(
+                        lambda d=child.doc_id: self.doc_activated.emit(d)
                     )
                     dot.setAttribute(Qt.WA_TransparentForMouseEvents, True)
                     name.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                    self._doc_cards[child.doc_id] = card
                     self.tree_lay.addWidget(card)
 
         walk(self.c.tree_root, 0)
         self.tree_lay.addStretch(1)
 
 
-class TraversalAnim(QWidget):
-    """真实目录树上的深度优先遍历动画。"""
-
-    ROW_H = 22
-    changed = Signal(int)
-    playing_changed = Signal(bool)
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self._theme: Optional[Theme] = None
-        self._entries: list[tuple[str, str, int]] = []
-        self._index = 0
-        self._playing = False
-        self._timer = QTimer(self)
-        self._timer.setInterval(480)
-        self._timer.timeout.connect(self._tick)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-
-    def set_theme(self, theme: Theme) -> None:
-        self._theme = theme
-        self.update()
-
-    def set_tree(self, root: TreeItem) -> None:
-        self._timer.stop()
-        self._playing = False
-        self._entries = [("folder", "全部文档", 0)]
-
-        def walk(node: TreeItem, depth: int) -> None:
-            for child in node.children:
-                self._entries.append((child.kind, child.name, depth))
-                if child.kind == "folder":
-                    walk(child, depth + 1)
-
-        walk(root, 1)
-        self._index = 0
-        self.setMinimumHeight(max(180, len(self._entries) * self.ROW_H + 16))
-        self.update()
-        self.changed.emit(0)
-        self.playing_changed.emit(False)
-
-    def current_index(self) -> int:
-        return self._index
-
-    def current_text(self) -> str:
-        if not self._entries:
-            return "没有可遍历的节点"
-        kind, name, _ = self._entries[self._index]
-        prefix = "目录" if kind == "folder" else "文档"
-        return f"第 {self._index + 1} / {len(self._entries)} 步 · {prefix} {name}"
-
-    def play(self) -> None:
-        if not self._entries:
-            return
-        if self._index >= len(self._entries) - 1:
-            self._index = 0
-            self.changed.emit(0)
-        self._playing = True
-        self._timer.start()
-        self.playing_changed.emit(True)
-        self.update()
-
-    def pause(self) -> None:
-        self._timer.stop()
-        self._playing = False
-        self.playing_changed.emit(False)
-        self.update()
-
-    def toggle(self) -> None:
-        if self._playing:
-            self.pause()
-        else:
-            self.play()
-
-    def step(self) -> None:
-        if not self._entries:
-            return
-        if self._index < len(self._entries) - 1:
-            self._index += 1
-            self.changed.emit(self._index)
-            self.update()
-        else:
-            self.pause()
-
-    def reset(self) -> None:
-        self._timer.stop()
-        self._playing = False
-        self._index = 0
-        self.changed.emit(0)
-        self.playing_changed.emit(False)
-        self.update()
-
-    def _tick(self) -> None:
-        if self._index >= len(self._entries) - 1:
-            self.pause()
-            return
-        self.step()
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        theme = self._theme
-        if theme is None:
-            return
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        font = QFont(theme.sans)
-        font.setPixelSize(10)
-        mono = QFont(theme.mono)
-        mono.setPixelSize(9)
-        for index, (kind, name, depth) in enumerate(self._entries):
-            y = 8 + index * self.ROW_H
-            if y > self.height():
-                break
-            current = index == self._index
-            visited = index < self._index
-            if current:
-                p.fillRect(QRectF(0, y - 3, self.width(), self.ROW_H), QColor(theme.accent_soft))
-                p.fillRect(QRectF(0, y - 3, 2, self.ROW_H), QColor(theme.accent))
-            color = QColor(
-                theme.text if current else (theme.text_dim if visited else theme.muted)
-            )
-            x = 10 + depth * 16
-            p.setFont(mono)
-            p.setPen(QColor(theme.faint))
-            p.drawText(
-                QRectF(x, y, 10, self.ROW_H),
-                Qt.AlignLeft | Qt.AlignVCenter,
-                "▸" if kind == "folder" else "•",
-            )
-            p.setFont(font)
-            p.setPen(color)
-            p.drawText(
-                QRectF(x + 12, y, max(20, self.width() - x - 20), self.ROW_H),
-                Qt.AlignLeft | Qt.AlignVCenter,
-                name,
-            )
-        p.end()
-
-
 class DirectoryView(QWidget):
+    """左侧目录树 + 右侧概览：预览、继续上次、上次访问、阅读足迹、格式分布。"""
+
     def __init__(self, controller) -> None:
         super().__init__()
         self.c = controller
         self._theme: Theme = controller.theme
+        self._preview_doc_id = None
+        self._preview_is_continue = False
+        self._rendered_doc_id = None
+        self._preview_anim = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -407,81 +399,448 @@ class DirectoryView(QWidget):
         left_lay.addWidget(self.tree, 1)
         body_lay.addWidget(left)
 
-        right = QFrame()
-        right.setObjectName("AlgoCard")
-        right_lay = QVBoxLayout(right)
-        right_lay.setContentsMargins(14, 12, 14, 12)
-        right_lay.setSpacing(6)
+        dashboard = QWidget()
+        dash_lay = QVBoxLayout(dashboard)
+        dash_lay.setContentsMargins(0, 0, 0, 0)
+        dash_lay.setSpacing(10)
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(8)
-        anim_title = QLabel("深度优先遍历")
-        anim_title.setObjectName("SectionTitle")
-        self.traversal_label = QLabel("")
-        self.traversal_label.setObjectName("MonoMuted")
-        head.addWidget(anim_title)
+        head_title = QLabel("概览")
+        head_title.setObjectName("SectionTitle")
+        head.addWidget(head_title)
         head.addStretch(1)
-        head.addWidget(self.traversal_label)
-        right_lay.addLayout(head)
+        dash_lay.addLayout(head)
 
-        controls = QHBoxLayout()
-        controls.setContentsMargins(0, 0, 0, 0)
-        controls.setSpacing(6)
-        self.play_btn = QPushButton("播放")
-        self.play_btn.setObjectName("LinkButton")
-        self.play_btn.setCursor(Qt.PointingHandCursor)
-        self.next_btn = QPushButton("下一步")
-        self.next_btn.setObjectName("LinkButton")
-        self.next_btn.setCursor(Qt.PointingHandCursor)
-        self.reset_btn = QPushButton("重置")
-        self.reset_btn.setObjectName("LinkButton")
-        self.reset_btn.setCursor(Qt.PointingHandCursor)
-        controls.addWidget(self.play_btn)
-        controls.addWidget(self.next_btn)
-        controls.addWidget(self.reset_btn)
-        controls.addStretch(1)
-        right_lay.addLayout(controls)
+        cards = QHBoxLayout()
+        cards.setContentsMargins(0, 0, 0, 0)
+        cards.setSpacing(14)
 
-        self.traversal = TraversalAnim()
-        self.traversal_scroll = QScrollArea()
-        self.traversal_scroll.setWidgetResizable(True)
-        self.traversal_scroll.setFrameShape(QFrame.NoFrame)
-        self.traversal_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.traversal_scroll.setWidget(self.traversal)
-        right_lay.addWidget(self.traversal_scroll, 1)
-        body_lay.addWidget(right, 1)
+        self.preview_card = QFrame()
+        self.preview_card.setObjectName("AlgoCard")
+        preview_lay = QVBoxLayout(self.preview_card)
+        preview_lay.setContentsMargins(18, 16, 18, 16)
+        preview_lay.setSpacing(10)
+        mode_row = QHBoxLayout()
+        mode_row.setContentsMargins(0, 0, 0, 0)
+        self.preview_mode = QLabel("")
+        self.preview_mode.setObjectName("Kicker")
+        mode_row.addWidget(self.preview_mode)
+        mode_row.addStretch(1)
+        preview_lay.addLayout(mode_row)
+        self.preview_title = QLabel("")
+        self.preview_title.setObjectName("PreviewTitle")
+        self.preview_title.setWordWrap(True)
+        self.preview_path = QLabel("")
+        self.preview_path.setObjectName("PreviewPath")
+        self.preview_path.setWordWrap(True)
+        self.preview_meta = QLabel("")
+        self.preview_meta.setObjectName("PreviewMeta")
+        self.preview_meta.setWordWrap(True)
+        self.preview_excerpt = QTextBrowser()
+        self.preview_excerpt.setObjectName("PreviewText")
+        self.preview_excerpt.setFrameShape(QFrame.NoFrame)
+        self.preview_excerpt.setOpenExternalLinks(False)
+        self.preview_excerpt.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.preview_excerpt.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.preview_excerpt.document().setDocumentMargin(0)
+        self.preview_excerpt.setStyleSheet(
+            "QTextBrowser#PreviewText { background: transparent; border: none; padding: 0; }"
+        )
+        self.preview_excerpt.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        preview_lay.addWidget(self.preview_title)
+        preview_lay.addWidget(self.preview_path)
+        preview_lay.addWidget(self.preview_meta)
+        preview_lay.addWidget(self.preview_excerpt, 1)
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(8)
+        self.open_btn = QPushButton("打开阅读")
+        self.open_btn.setObjectName("Primary")
+        self.open_btn.setCursor(Qt.PointingHandCursor)
+        self.start_btn = QPushButton("设为推荐起点")
+        self.start_btn.setObjectName("LinkButton")
+        self.start_btn.setCursor(Qt.PointingHandCursor)
+        actions.addWidget(self.open_btn)
+        actions.addWidget(self.start_btn)
+        actions.addStretch(1)
+        preview_lay.addLayout(actions)
 
-        self.play_btn.clicked.connect(self.traversal.toggle)
-        self.next_btn.clicked.connect(self.traversal.step)
-        self.reset_btn.clicked.connect(self.traversal.reset)
-        self.traversal.changed.connect(self._on_traversal_changed)
-        self.traversal.playing_changed.connect(self._on_traversal_playing)
+        rail = QWidget()
+        rail_lay = QVBoxLayout(rail)
+        rail_lay.setContentsMargins(0, 0, 0, 0)
+        rail_lay.setSpacing(10)
 
+        self.last_card = QFrame()
+        self.last_card.setObjectName("AlgoCard")
+        last_lay = QVBoxLayout(self.last_card)
+        last_lay.setContentsMargins(14, 12, 14, 12)
+        last_lay.setSpacing(2)
+        last_head = QHBoxLayout()
+        last_head.setContentsMargins(0, 0, 0, 0)
+        last_head.setSpacing(6)
+        last_title = QLabel("上次访问")
+        last_title.setObjectName("AlgoTitle")
+        self.clear_usage_btn = QPushButton("清除记录")
+        self.clear_usage_btn.setObjectName("LinkButton")
+        self.clear_usage_btn.setCursor(Qt.PointingHandCursor)
+        self.clear_usage_btn.hide()
+        last_head.addWidget(last_title)
+        last_head.addStretch(1)
+        last_head.addWidget(self.clear_usage_btn)
+        last_lay.addLayout(last_head)
+        self.freq_lay = QVBoxLayout()
+        self.freq_lay.setContentsMargins(0, 0, 0, 0)
+        self.freq_lay.setSpacing(0)
+        last_lay.addLayout(self.freq_lay, 1)
+        self.last_hint = QLabel("按最近访问排序 · 仅保存在本机")
+        self.last_hint.setObjectName("BlockMeta")
+        last_lay.addWidget(self.last_hint)
+        rail_lay.addWidget(self.last_card, 3)
+
+        self.stats_card = QFrame()
+        self.stats_card.setObjectName("AlgoCard")
+        stats_lay = QVBoxLayout(self.stats_card)
+        stats_lay.setContentsMargins(14, 12, 14, 12)
+        stats_lay.setSpacing(6)
+        stats_title = QLabel("阅读足迹")
+        stats_title.setObjectName("AlgoTitle")
+        stats_lay.addWidget(stats_title)
+        stats_numbers = QHBoxLayout()
+        stats_numbers.setContentsMargins(0, 0, 0, 0)
+        stats_numbers.setSpacing(20)
+        total_col = QVBoxLayout()
+        total_col.setContentsMargins(0, 0, 0, 0)
+        total_col.setSpacing(0)
+        self.stats_total = QLabel("0")
+        self.stats_total.setObjectName("StatNumber")
+        total_label = QLabel("累计打开")
+        total_label.setObjectName("StatLabel")
+        total_col.addWidget(self.stats_total)
+        total_col.addWidget(total_label)
+        docs_col = QVBoxLayout()
+        docs_col.setContentsMargins(0, 0, 0, 0)
+        docs_col.setSpacing(0)
+        self.stats_docs = QLabel("0")
+        self.stats_docs.setObjectName("StatNumberAlt")
+        docs_label = QLabel("已读文档")
+        docs_label.setObjectName("StatLabel")
+        docs_col.addWidget(self.stats_docs)
+        docs_col.addWidget(docs_label)
+        stats_numbers.addLayout(total_col)
+        stats_numbers.addLayout(docs_col)
+        stats_numbers.addStretch(1)
+        stats_lay.addLayout(stats_numbers)
+        self.stats_last = QLabel("还没有阅读记录")
+        self.stats_last.setObjectName("BlockMeta")
+        self.stats_last.setWordWrap(True)
+        stats_lay.addWidget(self.stats_last)
+        stats_lay.addStretch(1)
+        rail_lay.addWidget(self.stats_card, 2)
+
+        self.format_card = QFrame()
+        self.format_card.setObjectName("AlgoCard")
+        format_lay = QVBoxLayout(self.format_card)
+        format_lay.setContentsMargins(14, 12, 14, 12)
+        format_lay.setSpacing(4)
+        format_head = QHBoxLayout()
+        format_head.setContentsMargins(0, 0, 0, 0)
+        format_head.setSpacing(6)
+        format_title = QLabel("格式分布")
+        format_title.setObjectName("AlgoTitle")
+        self.format_meta = QLabel("")
+        self.format_meta.setObjectName("BlockMeta")
+        format_head.addWidget(format_title)
+        format_head.addStretch(1)
+        format_head.addWidget(self.format_meta)
+        format_lay.addLayout(format_head)
+        self.format_bar = FormatBar()
+        format_lay.addWidget(self.format_bar)
+        format_lay.addStretch(1)
+        rail_lay.addWidget(self.format_card, 2)
+
+        cards.addWidget(self.preview_card, 2)
+        cards.addWidget(rail, 1)
+        dash_lay.addLayout(cards, 1)
+
+        self.context_label = QLabel("")
+        self.context_label.setObjectName("MonoMuted")
+        self.context_label.setWordWrap(True)
+        dash_lay.addWidget(self.context_label)
+        body_lay.addWidget(dashboard, 1)
+
+        self.tree.folder_selected.connect(self._on_folder_selected)
+        self.tree.folder_toggled.connect(self.c.toggle_folder)
+        self.tree.doc_selected.connect(self._preview_doc)
+        self.tree.doc_activated.connect(self.c.open_doc)
+        self.open_btn.clicked.connect(self._open_preview)
+        self.start_btn.clicked.connect(self._start_preview)
+        self.clear_usage_btn.clicked.connect(self._clear_usage)
+
+    # ---------- 数据 ----------
     def refresh(self) -> None:
+        existing = set(self.c.paths.values())
+        preview_id = self._preview_doc_id
+        if self._preview_is_continue or preview_id not in self.c.docs_by_id:
+            last_path = self.c.usage.last_opened(existing)
+            preview_id = next(
+                (doc.doc_id for doc in self.c.all_docs if doc.relative_path == last_path),
+                None,
+            )
+            self._preview_is_continue = preview_id is not None
+        else:
+            self._preview_is_continue = False
+        self._preview_doc_id = preview_id
+        self.tree.set_active_doc(preview_id)
         self.tree.rebuild()
-        self.traversal.set_tree(self.c.tree_root)
-        self._on_traversal_changed(0)
+        self._render_preview()
+        self._refresh_last_access(existing)
+        self._refresh_stats(existing)
+        self._refresh_formats()
+        self._update_context()
 
     def refresh_tree(self) -> None:
+        self.tree.set_active_doc(self._preview_doc_id)
         self.tree.rebuild()
 
-    def _on_traversal_changed(self, index: int) -> None:
-        self.traversal_label.setText(self.traversal.current_text())
-        QTimer.singleShot(0, self._scroll_to_current)
+    def follow_last_opened(self) -> None:
+        self._preview_doc_id = None
+        self._preview_is_continue = True
+        self.refresh()
 
-    def _on_traversal_playing(self, playing: bool) -> None:
-        self.play_btn.setText("暂停" if playing else "播放")
+    def _on_folder_selected(self, path: str) -> None:
+        self.c.set_current_folder(path)
+        self._refresh_formats()
+        self._update_context()
 
-    def _scroll_to_current(self) -> None:
-        index = self.traversal.current_index()
-        y = 8 + index * self.traversal.ROW_H
-        bar = self.traversal_scroll.verticalScrollBar()
-        target = y - self.traversal_scroll.viewport().height() // 2
-        bar.setValue(max(0, min(bar.maximum(), target)))
+    def _preview_doc(self, doc_id: int) -> None:
+        if doc_id not in self.c.docs_by_id:
+            return
+        self._preview_doc_id = doc_id
+        self._preview_is_continue = False
+        self.tree.set_active_doc(doc_id)
+        self._render_preview()
+
+    def _open_preview(self) -> None:
+        if self._preview_doc_id is not None:
+            self.c.open_doc(self._preview_doc_id)
+
+    def _start_preview(self) -> None:
+        if self._preview_doc_id is not None:
+            self.c.set_start_for_doc(self._preview_doc_id)
+
+    def _render_preview(self) -> None:
+        doc = self.c.docs_by_id.get(self._preview_doc_id)
+        changed = doc is not None and doc.doc_id != self._rendered_doc_id
+        self._rendered_doc_id = doc.doc_id if doc is not None else None
+        if doc is None:
+            self.preview_mode.setText("")
+            self.preview_title.setText("从左侧目录选一篇文档")
+            self.preview_path.setText("")
+            self.preview_meta.setText("")
+            self._set_preview_body(
+                "单击文档预览；双击文档或点击“打开阅读”进入正文。"
+            )
+            self.open_btn.hide()
+            self.start_btn.hide()
+            return
+        self.open_btn.show()
+        self.start_btn.show()
+        self.preview_mode.setText("继续上次" if self._preview_is_continue else "预览")
+        self.preview_title.setText(doc.title)
+        self.preview_path.setText(doc.relative_path)
+        folder = doc.relative_path.rsplit("/", 1)[0] if "/" in doc.relative_path else "根目录"
+        count, last = self.c.usage.stats(doc.relative_path)
+        if count:
+            usage_text = f"打开过 {count} 次"
+            if last:
+                usage_text += f" · 最近 {self._format_relative(last)}"
+        else:
+            usage_text = "尚未打开"
+        self.preview_meta.setText(f"所属目录 {folder} · {usage_text}")
+        text = re.sub(r"\s+", " ", doc.body).strip()
+        if len(text) > 240:
+            text = text[:240] + "…"
+        self._set_preview_body(text or "这篇文档没有正文。")
+        if changed:
+            self._fade_preview()
+
+    def _fade_preview(self) -> None:
+        if self._preview_anim is not None:
+            self._preview_anim.stop()
+            self.preview_excerpt.setGraphicsEffect(None)
+        effect = QGraphicsOpacityEffect(self.preview_excerpt)
+        self.preview_excerpt.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(120)
+        anim.setStartValue(0.35)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.OutQuint)
+        anim.finished.connect(lambda: self.preview_excerpt.setGraphicsEffect(None))
+        self._preview_anim = anim
+        anim.start()
+
+    def _set_preview_body(self, text: str) -> None:
+        body = esc(text).replace(chr(10), "<br>")
+        self.preview_excerpt.setHtml(
+            f'<div style="font-family:{self._theme.serif};font-size:13px;'
+            f'color:{self._theme.text_dim};">{body}</div>'
+        )
+        cursor = QTextCursor(self.preview_excerpt.document())
+        cursor.select(QTextCursor.Document)
+        fmt = QTextBlockFormat()
+        fmt.setLineHeight(170.0, QTextBlockFormat.ProportionalHeight.value)
+        cursor.mergeBlockFormat(fmt)
+        cursor.clearSelection()
+        cursor.setPosition(0)
+
+    def _refresh_last_access(self, existing_paths) -> None:
+        clear_layout(self.freq_lay)
+        recent = self.c.usage.recent(4, existing_paths)
+        self.clear_usage_btn.setVisible(bool(recent))
+        if not recent:
+            empty = QLabel("还没有打开记录")
+            empty.setObjectName("Note")
+            hint = QLabel("打开几篇文档后，这里会按最近访问排序。")
+            hint.setObjectName("Note")
+            hint.setWordWrap(True)
+            self.freq_lay.addWidget(empty)
+            self.freq_lay.addWidget(hint)
+            self.freq_lay.addStretch(1)
+            return
+        docs_by_path = {doc.relative_path: doc for doc in self.c.all_docs}
+        for rank, (path, count, last) in enumerate(recent, start=1):
+            doc = docs_by_path.get(path)
+            if doc is None:
+                continue
+            card = ClickableCard("DocRow")
+            card.setToolTip(path)
+            lay = QHBoxLayout(card)
+            lay.setContentsMargins(0, 6, 0, 6)
+            lay.setSpacing(8)
+            rank_label = QLabel(f"{rank:02d}")
+            rank_label.setObjectName("MonoFaint")
+            rank_label.setFixedWidth(20)
+            body = QVBoxLayout()
+            body.setContentsMargins(0, 0, 0, 0)
+            body.setSpacing(1)
+            title = QLabel(doc.title)
+            title.setObjectName("RowTitle")
+            title.setWordWrap(False)
+            title.setToolTip(path)
+            meta = QLabel(f"{self._format_relative(last)} · 打开 {count} 次")
+            meta.setObjectName("MonoFaint")
+            meta.setWordWrap(False)
+            body.addWidget(title)
+            body.addWidget(meta)
+            open_btn = QPushButton("打开")
+            open_btn.setObjectName("LinkButton")
+            open_btn.setCursor(Qt.PointingHandCursor)
+            open_btn.clicked.connect(lambda d=doc.doc_id: self.c.open_doc(d))
+            lay.addWidget(rank_label)
+            lay.addLayout(body, 1)
+            lay.addWidget(open_btn, 0, Qt.AlignTop)
+            card.clicked.connect(lambda d=doc.doc_id: self._preview_doc(d))
+            card.make_children_transparent()
+            open_btn.setAttribute(Qt.WA_TransparentForMouseEvents, False)
+            self.freq_lay.addWidget(card)
+        self.freq_lay.addStretch(1)
+
+    def _refresh_stats(self, existing_paths) -> None:
+        total, opened, latest = self.c.usage.summary(existing_paths)
+        self.stats_total.setText(str(total))
+        self.stats_docs.setText(str(opened))
+        if latest:
+            self.stats_last.setText(f"最近 · {self._format_relative(latest)}")
+        else:
+            self.stats_last.setText("打开文档后开始记录")
+
+    def _refresh_formats(self) -> None:
+        docs = self.c.service.list_folder(self.c.folder)
+        counts: dict[str, int] = {}
+        for doc in docs:
+            suffix = Path(doc.relative_path).suffix.lower()
+            counts[suffix] = counts.get(suffix, 0) + 1
+        self.format_bar.set_counts(counts)
+        if self.c.folder:
+            self.format_meta.setText(f"当前目录 · {len(docs)} 篇")
+        else:
+            self.format_meta.setText(f"全部文档 · {len(docs)} 篇")
+
+    def _update_context(self) -> None:
+        if self.c.folder:
+            docs = self.c.service.list_folder(self.c.folder)
+            subdirs = self._subdir_count(self.c.folder)
+            self.context_label.setText(
+                f"本目录：{self.c.folder} · {len(docs)} 篇 · {subdirs} 个子目录"
+            )
+        else:
+            roots = sum(
+                1 for child in self.c.tree_root.children if child.kind == "folder"
+            )
+            self.context_label.setText(
+                f"全部文档 · {len(self.c.all_docs)} 篇 · {roots} 个目录"
+            )
+
+    def _subdir_count(self, path: str) -> int:
+        node = self.c.tree_root
+        if path:
+            for part in path.split("/"):
+                node = next(
+                    (
+                        child
+                        for child in node.children
+                        if child.kind == "folder" and child.name == part
+                    ),
+                    None,
+                )
+                if node is None:
+                    return 0
+        return sum(1 for child in node.children if child.kind == "folder")
+
+    def _clear_usage(self) -> None:
+        if not self.c.usage.top(1):
+            return
+        answer = QMessageBox.question(
+            self,
+            "清除打开记录",
+            "清除本机打开记录？上次访问、阅读足迹和继续上次会清空。",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        self.c.usage.clear()
+        self._preview_doc_id = None
+        self._preview_is_continue = False
+        self.refresh()
+
+    @staticmethod
+    def _format_relative(last: str | None) -> str:
+        if not last:
+            return ""
+        try:
+            from datetime import datetime
+
+            moment = datetime.fromisoformat(last)
+            seconds = max(0, int((datetime.now() - moment).total_seconds()))
+        except ValueError:
+            return last
+        if seconds < 60:
+            return "刚刚"
+        if seconds < 3600:
+            return f"{seconds // 60} 分钟前"
+        if seconds < 86400:
+            return f"{seconds // 3600} 小时前"
+        if seconds < 172800:
+            return "昨天"
+        if seconds < 7 * 86400:
+            return f"{seconds // 86400} 天前"
+        return moment.strftime("%m-%d")
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
-        self.traversal.set_theme(theme)
+        self.format_bar.set_theme(theme)
 
 
 class SearchView(QWidget):
@@ -756,7 +1115,19 @@ class HeapView(QWidget):
         max_depth = max(depth for _, depth in positions.values())
         gap = max(40.0, min(62.0, (self.height() - 34) / (max_depth + 1)))
         top = 18.0
-        box_w, box_h = 64.0, 28.0
+        box_h = 28.0
+        levels: dict[int, list[float]] = {}
+        for x, depth in positions.values():
+            levels.setdefault(depth, []).append(x)
+        min_gap = min(
+            (
+                right - left
+                for xs in levels.values()
+                for left, right in zip(sorted(xs), sorted(xs)[1:])
+            ),
+            default=80.0,
+        )
+        box_w = max(42.0, min(64.0, min_gap - 8.0))
 
         points = {
             index: (x, top + depth * gap) for index, (x, depth) in positions.items()
@@ -806,22 +1177,185 @@ class HeapView(QWidget):
 
 
 class HashGrid(QWidget):
-    """哈希计数的图形化总览：每个小格是一个词，颜色深浅表示次数。"""
+    """词云：字号随出现次数增长，进入页面时交错浮现。"""
+
+    MAX_WORDS = 20
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._items: list[WordCount] = []
         self._theme: Optional[Theme] = None
+        self._elapsed = 980
+        self._pending = False
+        self._layout_cache = None
+        self._layout_key = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._tick)
         self.setMinimumHeight(140)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def set_items(self, items: list[WordCount]) -> None:
         self._items = list(items)
+        self._elapsed = 0
+        self._pending = True
+        self._layout_cache = None
+        self._timer.stop()
+        self.update()
+
+    def maybe_animate(self) -> None:
+        if not self._items:
+            return
+        if self.isVisible():
+            self.animate()
+
+    def animate(self) -> None:
+        if not self._items:
+            return
+        self._elapsed = 0
+        self._pending = False
+        self._timer.start()
+        self.update()
+
+    def _tick(self) -> None:
+        self._elapsed += 16
+        if self._elapsed >= 980:
+            self._elapsed = 980
+            self._timer.stop()
         self.update()
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
+        self._layout_cache = None
         self.update()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._pending and self._items:
+            self.animate()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        self._layout_cache = None
+        super().resizeEvent(event)
+
+    def _cloud_layout(self):
+        theme = self._theme
+        width, height = self.width(), self.height()
+        items = self._items[: self.MAX_WORDS]
+        key = (
+            width,
+            height,
+            theme.serif if theme else "",
+            tuple((item.word, item.count) for item in items),
+        )
+        if self._layout_key == key and self._layout_cache is not None:
+            return self._layout_cache
+        max_count = max((item.count for item in items), default=1) or 1
+        max_px = max(10, min(34, int(height * 0.24)))
+        min_px = 8
+        center_x, center_y = width / 2.0, height / 2.0
+        placed: list[tuple[WordCount, QRectF, QFont, QColor]] = []
+        for index, item in enumerate(items):
+            size = round(min_px + (max_px - min_px) * math.sqrt(item.count / max_count))
+            font = QFont(theme.serif if theme else "serif")
+            font.setPixelSize(max(8, size))
+            font.setBold(index < 3)
+            metrics = QFontMetrics(font)
+            word_width = metrics.horizontalAdvance(item.word) + 10
+            word_height = metrics.height() + 4
+            chosen = None
+            for step in range(1, 280):
+                angle = index * 2.399963 + step * 0.47
+                distance = 2.0 + step * 3.0
+                x = center_x + math.cos(angle) * distance * 1.55
+                y = center_y + math.sin(angle) * distance * 0.60
+                rect = QRectF(
+                    x - word_width / 2,
+                    y - word_height / 2,
+                    word_width,
+                    word_height,
+                )
+                if (
+                    rect.left() < 6
+                    or rect.right() > width - 6
+                    or rect.top() < 4
+                    or rect.bottom() > height - 4
+                ):
+                    continue
+                inflated = rect.adjusted(-2, -2, 2, 2)
+                if all(not inflated.intersects(other) for _, other, _, _ in placed):
+                    chosen = rect
+                    break
+            if chosen is None:
+                for factor in (0.86, 0.72):
+                    smaller = QFont(font)
+                    smaller.setPixelSize(max(8, int(font.pixelSize() * factor)))
+                    smaller_metrics = QFontMetrics(smaller)
+                    word_width = smaller_metrics.horizontalAdvance(item.word) + 8
+                    word_height = smaller_metrics.height() + 4
+                    for step in range(1, 180):
+                        angle = index * 2.399963 + step * 0.47
+                        distance = 2.0 + step * 3.0
+                        x = center_x + math.cos(angle) * distance * 1.55
+                        y = center_y + math.sin(angle) * distance * 0.60
+                        rect = QRectF(
+                            x - word_width / 2,
+                            y - word_height / 2,
+                            word_width,
+                            word_height,
+                        )
+                        if (
+                            rect.left() < 6
+                            or rect.right() > width - 6
+                            or rect.top() < 4
+                            or rect.bottom() > height - 4
+                        ):
+                            continue
+                        inflated = rect.adjusted(-2, -2, 2, 2)
+                        if all(not inflated.intersects(other) for _, other, _, _ in placed):
+                            chosen = rect
+                            font = smaller
+                            break
+                    if chosen is not None:
+                        break
+            if chosen is None:
+                chosen = QRectF(
+                    8,
+                    max(4, height - word_height - 4),
+                    word_width,
+                    word_height,
+                )
+            color = QColor(
+                theme.accent
+                if index < 3
+                else (theme.text if index < 8 else theme.text_dim)
+            )
+            placed.append((item, chosen, font, color))
+        if placed:
+            union = placed[0][1]
+            for _, rect, _, _ in placed[1:]:
+                union = union.united(rect)
+            dx = width / 2.0 - union.center().x()
+            dy = height / 2.0 - union.center().y()
+            min_left = min(rect.left() for _, rect, _, _ in placed) + dx
+            max_right = max(rect.right() for _, rect, _, _ in placed) + dx
+            min_top = min(rect.top() for _, rect, _, _ in placed) + dy
+            max_bottom = max(rect.bottom() for _, rect, _, _ in placed) + dy
+            if min_left < 6:
+                dx += 6 - min_left
+            if max_right > width - 6:
+                dx -= max_right - (width - 6)
+            if min_top < 4:
+                dy += 4 - min_top
+            if max_bottom > height - 4:
+                dy -= max_bottom - (height - 4)
+            placed = [
+                (item, rect.translated(dx, dy), font, color)
+                for item, rect, font, color in placed
+            ]
+        self._layout_key = key
+        self._layout_cache = placed
+        return placed
 
     def paintEvent(self, event) -> None:  # noqa: N802
         theme = self._theme
@@ -835,47 +1369,27 @@ class HashGrid(QWidget):
             p.drawText(self.rect(), Qt.AlignCenter, "暂无词频数据")
             p.end()
             return
-        max_count = max(item.count for item in self._items) or 1
-        columns = max(1, self.width() // 38)
-        rows = (len(self._items) + columns - 1) // columns
-        cell_w = self.width() / columns
-        cell_h = max(10.0, min(24.0, (self.height() - 4) / max(1, rows)))
-        font = QFont(theme.mono)
-        font.setPixelSize(8)
-        p.setFont(font)
-        for index, item in enumerate(self._items):
-            row, col = divmod(index, columns)
-            x = col * cell_w
-            y = row * cell_h
-            alpha = 24 + int(160 * min(1.0, item.count / max_count))
-            color = QColor(theme.accent)
-            color.setAlpha(alpha)
-            p.setPen(Qt.NoPen)
-            p.setBrush(color)
-            p.drawRoundedRect(
-                QRectF(x + 1, y + 1, max(4.0, cell_w - 2), max(4.0, cell_h - 2)),
-                theme.radius + 1,
-                theme.radius + 1,
+        placed = self._cloud_layout()
+        for index, (item, rect, font, color) in enumerate(placed):
+            local = max(0.0, min(1.0, (self._elapsed - index * 38) / 230.0))
+            if local <= 0.0:
+                continue
+            eased = 1.0 - (1.0 - local) ** 5
+            p.save()
+            p.setClipRect(
+                QRectF(rect.left(), rect.top(), rect.width() * eased, rect.height())
             )
-            if index < 12 and cell_h >= 14:
-                p.setPen(
-                    QColor(
-                        theme.on_accent
-                        if item.count / max_count > 0.55
-                        else theme.text_dim
-                    )
-                )
-                p.drawText(
-                    QRectF(x + 2, y, max(4.0, cell_w - 4), cell_h),
-                    Qt.AlignCenter,
-                    item.word,
-                )
+            p.setFont(font)
+            p.setPen(color)
+            p.drawText(rect, Qt.AlignCenter, item.word)
+            p.restore()
         p.end()
 
 
 class SortAnimWidget(QWidget):
-    """用方块步进演示排序过程，数据来自本次词频的前几个词。"""
+    """用柱状条步进演示排序过程，数据来自本次词频的前 20 个词。"""
 
+    TARGET_MS = 6500
     changed = Signal(int)
     playing_changed = Signal(bool)
 
@@ -888,7 +1402,7 @@ class SortAnimWidget(QWidget):
         self._index = 0
         self._playing = False
         self._timer = QTimer(self)
-        self._timer.setInterval(560)
+        self._timer.setInterval(180)
         self._timer.timeout.connect(self._tick)
         self.setMinimumHeight(260)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -900,6 +1414,7 @@ class SortAnimWidget(QWidget):
     def set_items(self, items: list[WordCount]) -> None:
         self._items = [(item.word, item.count) for item in items]
         self._steps = self._build_steps()
+        self._timer.setInterval(self._interval_for_steps())
         self._index = 0
         self._timer.stop()
         self._playing = False
@@ -907,11 +1422,25 @@ class SortAnimWidget(QWidget):
         self.changed.emit(0)
         self.playing_changed.emit(False)
 
+    def _interval_for_steps(self) -> int:
+        """把一次演示控制在 5–7 秒左右，数据越多步进越快。"""
+        steps = max(1, len(self._steps) - 1)
+        return max(90, min(240, round(self.TARGET_MS / steps)))
+
+    def step_interval(self) -> int:
+        return self._timer.interval()
+
+    def duration_ms(self) -> int:
+        return max(0, (len(self._steps) - 1) * self._timer.interval())
+
     def step_count(self) -> int:
         return len(self._steps)
 
     def current_index(self) -> int:
         return self._index
+
+    def is_playing(self) -> bool:
+        return self._playing
 
     @staticmethod
     def _key(item: tuple[str, int]) -> tuple[int, str]:
@@ -1017,46 +1546,58 @@ class SortAnimWidget(QWidget):
             return
         array, active, finished = self._steps[self._index]
         count = len(array)
-        gap = 8.0
-        block_w = max(18.0, (self.width() - gap * (count + 1)) / max(1, count))
-        block_h = min(150.0, max(70.0, self.height() * 0.40))
-        top = (self.height() - block_h) / 2
+        if count == 0:
+            p.end()
+            return
+        compact = count > 10
+        gap = 2.0 if compact else 8.0
+        bar_w = max(8.0, (self.width() - gap * (count + 1)) / max(1, count))
+        max_value = max((value for _, value in self._items), default=1) or 1
+        baseline = self.height() - 30.0
+        chart_h = max(40.0, self.height() - 70.0)
         font = QFont(theme.sans)
-        font.setPixelSize(10)
+        font.setPixelSize(8 if compact else 10)
         mono = QFont(theme.mono)
-        mono.setPixelSize(9)
+        mono.setPixelSize(8 if compact else 9)
         for index, (word, value) in enumerate(array):
-            x = gap + index * (block_w + gap)
-            rect = QRectF(x, top, block_w, block_h)
-            if index in active:
-                fill = QColor(theme.accent)
+            x = gap + index * (bar_w + gap)
+            height = max(8.0, chart_h * value / max_value)
+            rect = QRectF(x, baseline - height, bar_w, height)
+            done = self._index >= len(self._steps) - 1
+            if done:
+                fill = QColor(theme.signal)
                 border = QColor(theme.accent)
-                text_color = QColor(theme.on_accent)
+            elif index in active:
+                fill = QColor(theme.text_dim)
+                border = QColor(theme.text_dim)
             elif index in finished:
-                fill = QColor(theme.accent_soft)
-                border = QColor(theme.signal)
-                text_color = QColor(theme.text)
+                fill = QColor(theme.muted)
+                border = QColor(theme.muted)
             else:
-                fill = QColor(theme.card)
+                fill = QColor(theme.line)
                 border = QColor(theme.line)
-                text_color = QColor(theme.text)
             p.setBrush(fill)
             p.setPen(QPen(border, 1.2))
             p.drawRoundedRect(rect, theme.radius + 2, theme.radius + 2)
-            p.setFont(font)
-            p.setPen(text_color)
-            label = word if len(word) <= 4 else word[:3] + "…"
-            p.drawText(
-                QRectF(x + 2, top + 8, block_w - 4, 18),
-                Qt.AlignCenter,
-                label,
-            )
             p.setFont(mono)
-            p.setPen(text_color)
+            p.setPen(QColor(theme.text_dim))
             p.drawText(
-                QRectF(x + 2, top + block_h - 22, block_w - 4, 16),
+                QRectF(x, rect.top() - 16, bar_w, 14),
                 Qt.AlignCenter,
                 str(value),
+            )
+            p.setFont(font)
+            p.setPen(QColor(theme.text_dim))
+            label_chars = (3 if bar_w >= 23 else 2) if compact else 4
+            label = (
+                word
+                if len(word) <= label_chars
+                else word[: max(1, label_chars - 1)] + "…"
+            )
+            p.drawText(
+                QRectF(x, baseline + 2, bar_w, 16),
+                Qt.AlignCenter,
+                label,
             )
         p.end()
 
@@ -1065,6 +1606,7 @@ class SortPage(QFrame):
     def __init__(self, title: str, mode: str, parent=None) -> None:
         super().__init__(parent)
         self.mode = mode
+        self._auto_played = False
         self.setObjectName("AlgoCard")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
@@ -1111,9 +1653,17 @@ class SortPage(QFrame):
 
     def set_data(self, items: list[WordCount], quick_ms: float, merge_ms: float) -> None:
         self.compare_label.setText(
-            f"本次前 8 个词：快速 {quick_ms:.2f} ms · 归并 {merge_ms:.2f} ms"
+            f"本次前 {len(items)} 个词：快速 {quick_ms:.2f} ms · 归并 {merge_ms:.2f} ms"
         )
+        self._auto_played = False
         self.anim.set_items(items)
+
+    def maybe_autoplay(self) -> None:
+        """第一次选中该算法时自动播放；播完后再次播放需要手动点。"""
+        if self._auto_played or self.anim.step_count() <= 1:
+            return
+        self._auto_played = True
+        self.anim.play()
 
     def set_theme(self, theme: Theme) -> None:
         self.anim.set_theme(theme)
@@ -1132,6 +1682,7 @@ class FrequencyView(QWidget):
         self.c = controller
         self._theme: Theme = controller.theme
         self._report: Optional[FrequencyReport] = None
+        self._last_report = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -1215,7 +1766,7 @@ class FrequencyView(QWidget):
         hash_lay.setSpacing(4)
         hash_head = QHBoxLayout()
         hash_head.setContentsMargins(0, 0, 0, 0)
-        hash_title = QLabel("哈希计数")
+        hash_title = QLabel("词频词云")
         hash_title.setObjectName("AlgoTitle")
         self.hash_count = QLabel("")
         self.hash_count.setObjectName("MonoMuted")
@@ -1226,9 +1777,9 @@ class FrequencyView(QWidget):
         self.hash_grid = HashGrid()
         hash_lay.addWidget(self.hash_grid, 1)
         left_lay.addWidget(hash_card)
-        body_lay.addWidget(left, 3)
+        body_lay.addWidget(left, 1)
 
-        self.algo_stack = QStackedWidget()
+        self.algo_stack = FadeStack()
         heap_page = QFrame()
         heap_page.setObjectName("AlgoCard")
         heap_lay = QVBoxLayout(heap_page)
@@ -1249,7 +1800,7 @@ class FrequencyView(QWidget):
         self.merge_page = SortPage("归并排序", "merge")
         self.algo_stack.addWidget(self.quick_page)
         self.algo_stack.addWidget(self.merge_page)
-        body_lay.addWidget(self.algo_stack, 2)
+        body_lay.addWidget(self.algo_stack, 1)
 
     def refresh(self) -> None:
         for key, button in self.scope_buttons.items():
@@ -1259,11 +1810,13 @@ class FrequencyView(QWidget):
         for key, button in self.algo_buttons.items():
             button.setChecked(key == self.c.freq_algo)
         index = {"top": 0, "quick": 1, "merge": 2}.get(self.c.freq_algo, 0)
-        self.algo_stack.setCurrentIndex(index)
+        self.algo_stack.setCurrentWidget(self.algo_stack.widget(index))
 
         report = self.c._ensure_freq()
+        is_new_report = report is not self._last_report
         self._report = report
         if report is None or not report.top_k:
+            self._last_report = report
             self.header.set_sub(f"范围：{self.c._freq_scope_name()}")
             clear_layout(self.words_lay)
             hint = QLabel("这个范围里没有可统计的词，换一个范围试试。")
@@ -1284,38 +1837,31 @@ class FrequencyView(QWidget):
         tokens = sum(item.count for item in report.quick_sorted)
         self.header.set_sub(f"范围：{scope}")
         self.hash_count.setText(f"{distinct} 个词 · {tokens} 个词次")
-        self.hash_grid.set_items(report.quick_sorted)
+        if is_new_report:
+            self.hash_grid.set_items(report.quick_sorted)
+            self.hash_grid.maybe_animate()
 
         clear_layout(self.words_lay)
-        max_count = max((item.count for item in report.top_k), default=1) or 1
-        for position, item in enumerate(report.top_k, start=1):
-            row = QWidget()
-            row_lay = QHBoxLayout(row)
-            row_lay.setContentsMargins(0, 2, 0, 2)
-            row_lay.setSpacing(8)
-            rank = QLabel(f"{position:02d}")
-            rank.setObjectName("MonoFaint")
-            rank.setFixedWidth(20)
-            word = QLabel(item.word)
-            word.setObjectName("RowTitle")
-            word.setFixedWidth(88)
-            bar = QProgressBar()
-            bar.setObjectName("BarHot" if position <= 3 else "Bar")
-            bar.setRange(0, max_count)
-            bar.setValue(item.count)
-            bar.setTextVisible(False)
-            bar.setFixedHeight(5)
-            bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            count = QLabel(str(item.count))
-            count.setObjectName("MonoMuted")
-            count.setFixedWidth(34)
-            count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            row_lay.addWidget(rank)
-            row_lay.addWidget(word)
-            row_lay.addWidget(bar, 1)
-            row_lay.addWidget(count)
-            row.setFixedHeight(28)
-            self.words_lay.addWidget(row)
+        top_words = report.quick_sorted[:20]
+        max_count = max((item.count for item in top_words), default=1) or 1
+        if len(top_words) > 10:
+            grid_host = QWidget()
+            grid = QGridLayout(grid_host)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(18)
+            grid.setVerticalSpacing(0)
+            for position, item in enumerate(top_words, start=1):
+                grid.addWidget(
+                    self._word_row(item, position, max_count),
+                    (position - 1) % 10,
+                    (position - 1) // 10,
+                )
+            grid.setColumnStretch(0, 1)
+            grid.setColumnStretch(1, 1)
+            self.words_lay.addWidget(grid_host)
+        else:
+            for position, item in enumerate(top_words, start=1):
+                self.words_lay.addWidget(self._word_row(item, position, max_count))
         self.words_lay.addStretch(1)
 
         self.heap_view.set_items(report.top_k)
@@ -1325,12 +1871,49 @@ class FrequencyView(QWidget):
         self.heap_caption.setText(
             f"堆顶：{heap_root[1]}（{heap_root[0]} 次）" if heap_root is not None else ""
         )
-        demo_items = report.top_k[:8]
-        self.quick_page.set_data(demo_items, report.quick_ms, report.merge_ms)
-        self.merge_page.set_data(demo_items, report.quick_ms, report.merge_ms)
+        if is_new_report:
+            demo_items = top_words
+            self.quick_page.set_data(demo_items, report.quick_ms, report.merge_ms)
+            self.merge_page.set_data(demo_items, report.quick_ms, report.merge_ms)
+            self._last_report = report
+        if index == 1:
+            self.quick_page.maybe_autoplay()
+        elif index == 2:
+            self.merge_page.maybe_autoplay()
+
+    def _word_row(self, item: WordCount, position: int, max_count: int) -> QWidget:
+        row = QWidget()
+        row.setProperty("word-row", True)
+        row_lay = QHBoxLayout(row)
+        row_lay.setContentsMargins(0, 2, 0, 2)
+        row_lay.setSpacing(8)
+        rank = QLabel(f"{position:02d}")
+        rank.setObjectName("MonoFaint")
+        rank.setFixedWidth(20)
+        word = QLabel(item.word)
+        word.setObjectName("RowTitle")
+        word.setFixedWidth(76)
+        bar = QProgressBar()
+        bar.setObjectName("BarHot" if position <= 3 else "Bar")
+        bar.setRange(0, max_count)
+        bar.setValue(item.count)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(5)
+        bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        count = QLabel(str(item.count))
+        count.setObjectName("MonoMuted")
+        count.setFixedWidth(34)
+        count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row_lay.addWidget(rank)
+        row_lay.addWidget(word)
+        row_lay.addWidget(bar, 1)
+        row_lay.addWidget(count)
+        row.setFixedHeight(28)
+        return row
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
+        self.algo_stack.set_theme(theme)
         self.hash_grid.set_theme(theme)
         self.heap_view.set_theme(theme)
         self.quick_page.set_theme(theme)
@@ -1800,6 +2383,10 @@ class DocumentView(QWidget):
         tree_head.addWidget(self.tree_toggle)
         tree_lay.addLayout(tree_head)
         self.tree = DirectoryTree(self.c)
+        self.tree.folder_selected.connect(self.c.set_current_folder)
+        self.tree.folder_toggled.connect(self.c.toggle_folder)
+        self.tree.doc_selected.connect(self.c.open_doc)
+        self.tree.doc_activated.connect(self.c.open_doc)
         tree_lay.addWidget(self.tree, 1)
         tree_lay.addStretch(1)
         self._tree_layout = tree_lay
@@ -1815,10 +2402,10 @@ class DocumentView(QWidget):
         self.text.setObjectName("DocText")
         self.text.setFrameShape(QFrame.NoFrame)
         self.text.setOpenExternalLinks(False)
-        self.text.setMaximumWidth(920)
+        self.text.setMaximumWidth(900)
         self.text.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.text.document().setDocumentMargin(0)
-        self.text.setStyleSheet("QTextBrowser#DocText { padding: 0 24px; }")
+        self.text.setStyleSheet("QTextBrowser#DocText { padding: 0 32px; }")
         reader_lay.addWidget(self.text, 12)
         reader_lay.addStretch(1)
         body_lay.addWidget(reader, 1)
@@ -1838,6 +2425,7 @@ class DocumentView(QWidget):
         self.path.setText(doc.relative_path)
         self.center_badge.setVisible(is_center)
         self.start_btn.setVisible(not is_center)
+        self.tree.set_active_doc(doc.doc_id)
         self.tree.rebuild()
         self._render()
 
@@ -1851,7 +2439,7 @@ class DocumentView(QWidget):
         cursor = QTextCursor(self.text.document())
         cursor.select(QTextCursor.Document)
         fmt = QTextBlockFormat()
-        fmt.setLineHeight(172.0, QTextBlockFormat.ProportionalHeight.value)
+        fmt.setLineHeight(180.0, QTextBlockFormat.ProportionalHeight.value)
         cursor.mergeBlockFormat(fmt)
         cursor.clearSelection()
         cursor.setPosition(0)

@@ -14,3 +14,7 @@ __pycache__/
 *.pyd
 .venv/
 venv/
+
+# 本机打开记录
+.atlas_usage.json
+.atlas_usage.json.tmp

@@ -8,10 +8,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from library_app.mock_service import MockLibraryService
+from library_app.theme import register_fonts
 from library_app.ui.main_window import MainWindow
+from library_app.ui.splash import SplashScreen
 
 
 def _build_service(sample_root: Path):
@@ -40,17 +43,32 @@ def main() -> int:
     app.setStyle("Fusion")
     app.setApplicationName("ATLAS")
     app.setOrganizationName("DataStructureLab")
+    register_fonts()
 
     sample_root = Path(__file__).resolve().parent / "样例资料库"
-    try:
-        service, demo = _build_service(sample_root)
-        window = MainWindow(service)
-    except Exception as exc:  # 真实 LibraryLoadError 或其他启动问题
-        QMessageBox.critical(None, "启动失败", f"无法打开样例库：\n\n{exc}")
-        return 1
-    if demo:
-        window.setWindowTitle("ATLAS · 个人资料库（演示数据）")
-    window.show()
+    splash = SplashScreen()
+    splash.showFullScreen()
+
+    def boot() -> None:
+        try:
+            splash.set_stage(0.18, "正在读取资料库")
+            app.processEvents()
+            service, demo = _build_service(sample_root)
+            splash.set_stage(0.55, "正在整理索引")
+            app.processEvents()
+            window = MainWindow(service)
+            splash.set_stage(0.88, "正在准备界面")
+            app.processEvents()
+        except Exception as exc:  # 真实 LibraryLoadError 或其他启动问题
+            splash.close()
+            QMessageBox.critical(None, "启动失败", f"无法打开样例库：\n\n{exc}")
+            app.exit(1)
+            return
+        if demo:
+            window.setWindowTitle("ATLAS · 个人资料库（演示数据）")
+        splash.finish(window)
+
+    QTimer.singleShot(80, boot)
     return app.exec()
 
 

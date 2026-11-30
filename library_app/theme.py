@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from string import Template
 
 
@@ -72,166 +73,192 @@ class Theme:
     row_hover: str
 
 
-PAPER = Theme(
+def _endfield_theme(
+    *,
+    key: str,
+    name: str,
+    cn: str,
+    note: str,
+    is_dark: bool,
+    radius: int,
+    bg: str,
+    topbar: str,
+    rail: str,
+    panel: str,
+    panel_alt: str,
+    card: str,
+    card_hover: str,
+    canvas: str,
+    text: str,
+    text_dim: str,
+    muted: str,
+    faint: str,
+    line: str,
+    line_soft: str,
+    edge_struct: str,
+    node_stroke: str,
+    node_id: str,
+    node_fill: str,
+    node_label: str,
+    meter_c: str,
+    scroll: str,
+    shadow: str,
+    row_hover: str,
+) -> Theme:
+    """终末地风味的单一强调色：黄只做填充，文字和线用墨色。"""
+    soft = "#3A3A1A" if is_dark else "#FFF7C2"
+    accent = "#EDEDED" if is_dark else "#161616"
+    accent_deep = "#FFFFFF" if is_dark else "#000000"
+    on_accent = "#161616" if is_dark else "#FFFFFF"
+    return Theme(
+        key=key,
+        name=name,
+        cn=cn,
+        note=note,
+        is_dark=is_dark,
+        radius=radius,
+        serif="Microsoft YaHei",
+        sans="Microsoft YaHei",
+        mono="Saira",
+        kai="Microsoft YaHei",
+        bg=bg,
+        topbar=topbar,
+        rail=rail,
+        panel=panel,
+        panel_alt=panel_alt,
+        card=card,
+        card_hover=card_hover,
+        canvas=canvas,
+        text=text,
+        text_dim=text_dim,
+        muted=muted,
+        faint=faint,
+        line=line,
+        line_soft=line_soft,
+        accent=accent,
+        accent_deep=accent_deep,
+        on_accent=on_accent,
+        accent_soft=soft,
+        signal="#FFFA00",
+        signal_soft=soft,
+        danger=text,
+        mark_bg="#FFFA00",
+        mark_text="#161616",
+        grid=line,
+        ring=node_stroke,
+        axis=line,
+        edge_struct=edge_struct,
+        edge_rec=text,
+        node_fill=node_fill,
+        node_stroke=node_stroke,
+        node_id=node_id,
+        node_label=node_label,
+        center_fill="#FFFA00",
+        center_id="#161616",
+        center_label="#161616",
+        meter_d=text,
+        meter_c=meter_c,
+        meter_k="#FFFA00",
+        scroll=scroll,
+        shadow=shadow,
+        row_hover=row_hover,
+    )
+
+
+PAPER = _endfield_theme(
     key="paper",
     name="Paper Archive",
     cn="纸质档案",
     note="暖色、编辑排版、阅读优先",
     is_dark=False,
     radius=2,
-    serif="SimSun",
-    sans="Microsoft YaHei",
-    mono="Consolas",
-    kai="KaiTi",
-    bg="#F2ECE1",
-    topbar="#FBF7EF",
-    rail="#F7F1E6",
-    panel="#FBF7EF",
-    panel_alt="#F7F1E6",
-    card="#FCF8F1",
+    bg="#F3F1EA",
+    topbar="#FFFEFA",
+    rail="#EFECE3",
+    panel="#FFFEFA",
+    panel_alt="#F3F1EA",
+    card="#FFFEFA",
     card_hover="#FFFFFF",
-    canvas="#F5EFE4",
-    text="#241F1A",
-    text_dim="#4A4238",
-    muted="#6A5E4F",
-    faint="#8A7D6B",
-    line="#DED4C2",
-    line_soft="#EAE2D3",
-    accent="#A23E2A",
-    accent_deep="#7E2C1C",
-    on_accent="#FBF7EF",
-    accent_soft="#F1DED5",
-    signal="#4F6449",
-    signal_soft="#E7EBE1",
-    danger="#A23E2A",
-    mark_bg="#EBC9B8",
-    mark_text="#241F1A",
-    grid="#EADFCD",
-    ring="#D5C9B6",
-    axis="#E0D4C1",
-    edge_struct="#C9BBA5",
-    edge_rec="#A23E2A",
-    node_fill="#FBF7EF",
-    node_stroke="#B9AB96",
-    node_id="#5E5346",
-    node_label="#3B342B",
-    center_fill="#A23E2A",
-    center_id="#FBF7EF",
-    center_label="#241F1A",
-    meter_d="#A23E2A",
-    meter_c="#4F6449",
-    meter_k="#B58A43",
-    scroll="#D7CBB8",
-    shadow="#3C2814",
-    row_hover="#FFFDF8",
+    canvas="#F3F1EA",
+    text="#161616",
+    text_dim="#2E2E2E",
+    muted="#5C5C5C",
+    faint="#6F6F6F",
+    line="#DCD8CC",
+    line_soft="#E8E4D9",
+    edge_struct="#A8A294",
+    node_stroke="#8C8578",
+    node_id="#5C5C5C",
+    node_fill="#FFFEFA",
+    node_label="#161616",
+    meter_c="#8C8578",
+    scroll="#CFCABD",
+    shadow="#000000",
+    row_hover="#FFFFFF",
 )
 
-OBSERVATORY = Theme(
+OBSERVATORY = _endfield_theme(
     key="observatory",
     name="Observatory",
     cn="观察台",
     note="深色仪器台、读数优先",
     is_dark=True,
     radius=2,
-    serif="SimSun",
-    sans="Microsoft YaHei",
-    mono="Consolas",
-    kai="KaiTi",
-    bg="#070B0A",
-    topbar="#090F0D",
-    rail="#0B1210",
-    panel="#0B1210",
-    panel_alt="#0E1714",
-    card="#0E1714",
-    card_hover="#121E19",
-    canvas="#080D0C",
-    text="#DAE4DE",
-    text_dim="#B7C6BF",
-    muted="#A3B7AD",
-    faint="#7E9287",
-    line="#22332C",
-    line_soft="#1A2721",
-    accent="#E3B04B",
-    accent_deep="#F1C46C",
-    on_accent="#171208",
-    accent_soft="#2B2517",
-    signal="#58C9A3",
-    signal_soft="#12261F",
-    danger="#E07461",
-    mark_bg="#3B2E16",
-    mark_text="#F1C46C",
-    grid="#142019",
-    ring="#2C3E37",
-    axis="#23352E",
-    edge_struct="#4C6358",
-    edge_rec="#E3B04B",
-    node_fill="#0C1512",
-    node_stroke="#455D52",
-    node_id="#9AAFA4",
-    node_label="#B9C8C1",
-    center_fill="#E3B04B",
-    center_id="#171208",
-    center_label="#F1C46C",
-    meter_d="#58C9A3",
-    meter_c="#E3B04B",
-    meter_k="#7FA9C9",
-    scroll="#24352E",
+    bg="#191919",
+    topbar="#1F1F1F",
+    rail="#1F1F1F",
+    panel="#222222",
+    panel_alt="#262626",
+    card="#222222",
+    card_hover="#2A2A2A",
+    canvas="#191919",
+    text="#EDEDED",
+    text_dim="#C9C9C9",
+    muted="#A3A3A3",
+    faint="#8C8C8C",
+    line="#353535",
+    line_soft="#2A2A2A",
+    edge_struct="#4A4A4A",
+    node_stroke="#5A5A5A",
+    node_id="#A3A3A3",
+    node_fill="#222222",
+    node_label="#EDEDED",
+    meter_c="#8C8C8C",
+    scroll="#4A4A4A",
     shadow="#000000",
-    row_hover="#111C18",
+    row_hover="#2A2A2A",
 )
 
-DRAFTING = Theme(
+DRAFTING = _endfield_theme(
     key="drafting",
     name="Drafting Table",
     cn="制图台",
     note="冷蓝制图、图谱常驻",
     is_dark=False,
     radius=0,
-    serif="SimSun",
-    sans="Microsoft YaHei",
-    mono="Consolas",
-    kai="KaiTi",
-    bg="#E8EEF3",
-    topbar="#FCFDFE",
-    rail="#F7FAFC",
-    panel="#FCFDFE",
-    panel_alt="#F4F8FB",
+    bg="#F0F3F5",
+    topbar="#FFFFFF",
+    rail="#E8EDF0",
+    panel="#FFFFFF",
+    panel_alt="#F0F3F5",
     card="#FFFFFF",
-    card_hover="#F4F8FB",
-    canvas="#EDF3F7",
-    text="#0E2334",
-    text_dim="#31506A",
-    muted="#556C7F",
-    faint="#6D8497",
-    line="#C7D5E1",
-    line_soft="#DEE8EF",
-    accent="#1D4ED8",
-    accent_deep="#1439A8",
-    on_accent="#FFFFFF",
-    accent_soft="#E4ECFB",
-    signal="#F05A28",
-    signal_soft="#FCEAE3",
-    danger="#F05A28",
-    mark_bg="#FFD9CB",
-    mark_text="#0E2334",
-    grid="#DCE9F3",
-    ring="#A9C0D4",
-    axis="#B9CCDD",
-    edge_struct="#9FB5C8",
-    edge_rec="#F05A28",
+    card_hover="#F7FAFB",
+    canvas="#F0F3F5",
+    text="#161616",
+    text_dim="#2E2E2E",
+    muted="#5C5C5C",
+    faint="#6F6F6F",
+    line="#D3DADF",
+    line_soft="#E4EAEE",
+    edge_struct="#9AA6AE",
+    node_stroke="#84929C",
+    node_id="#5C5C5C",
     node_fill="#FFFFFF",
-    node_stroke="#7E9CB5",
-    node_id="#556C7F",
-    node_label="#173B54",
-    center_fill="#1D4ED8",
-    center_id="#FFFFFF",
-    center_label="#1439A8",
-    meter_d="#1D4ED8",
-    meter_c="#5C86C9",
-    meter_k="#F05A28",
-    scroll="#BCCDDB",
-    shadow="#0E2334",
-    row_hover="#F4F8FB",
+    node_label="#161616",
+    meter_c="#84929C",
+    scroll="#C8D2D9",
+    shadow="#000000",
+    row_hover="#FFFFFF",
 )
 
 THEMES: dict[str, Theme] = {
@@ -240,6 +267,24 @@ THEMES: dict[str, Theme] = {
     "drafting": DRAFTING,
 }
 THEME_ORDER = ["paper", "observatory", "drafting"]
+
+_FONTS_REGISTERED = False
+
+
+def register_fonts() -> None:
+    """把随包提供的 Saira 注册给 Qt；中文由 Microsoft YaHei 兜底。"""
+    global _FONTS_REGISTERED
+    if _FONTS_REGISTERED:
+        return
+    _FONTS_REGISTERED = True
+    try:
+        from PySide6.QtGui import QFontDatabase
+
+        font_path = Path(__file__).resolve().parent / "assets" / "fonts" / "Saira.ttf"
+        if font_path.exists():
+            QFontDatabase.addApplicationFont(str(font_path))
+    except Exception:
+        pass
 
 QSS_TEMPLATE = Template(
     """
@@ -260,7 +305,7 @@ QFrame#TopSearch { background: $card; border: 1px solid $line; border-radius: $r
 QLabel#SearchPrefix { font-family: "$mono"; font-size: 11px; color: $muted; border-right: 1px solid $line_soft; padding: 0 9px 0 10px; }
 QLineEdit#SearchInput { background: transparent; border: none; color: $text; font-size: 14px; selection-background-color: $accent_soft; selection-color: $text; }
 QPushButton#SearchButton { background: $accent; color: $on_accent; border: none; border-radius: $radius; font-family: "$mono"; font-size: 11px; padding: 0 12px; }
-QPushButton#SearchButton:hover { background: $accent_deep; }
+QPushButton#SearchButton:hover { background: $signal; color: #161616; }
 QLabel#TopStat { font-family: "$mono"; font-size: 12px; color: $muted; }
 QFrame#ZoomBar { background: $card; border: 1px solid $line; border-radius: $radius; }
 QPushButton#ZoomButton { background: transparent; border: none; color: $muted; font-family: "$mono"; font-size: 14px; padding: 0; }
@@ -282,7 +327,7 @@ QLabel#PanelTitle { font-family: "$mono"; font-size: 11px; color: $text_dim; }
 QLabel#PanelHint { font-family: "$mono"; font-size: 11px; color: $faint; }
 QScrollArea { border: none; background: transparent; }
 QScrollArea > QWidget > QWidget { background: transparent; }
-QLabel#SectionTitle { font-family: "$serif"; font-size: 14px; font-weight: 600; color: $text; }
+QLabel#SectionTitle { font-family: "$serif"; font-size: 15px; font-weight: 600; color: $text; }
 QLabel#Kicker { font-family: "$mono"; font-size: 11px; color: $faint; }
 QLabel#Note { font-size: 12px; color: $muted; background: transparent; border: none; }
 QLabel#MonoMuted { font-family: "$mono"; font-size: 11px; color: $muted; }
@@ -301,7 +346,7 @@ QFrame#ResultCard[hovered="true"], QFrame#RecCard[hovered="true"], QFrame#DocRow
 }
 QFrame#ResultCard[active="true"] {
     background: $signal_soft;
-    border-left-color: $signal;
+    border-left-color: $accent;
 }
 QFrame#TreeRow {
     background: transparent;
@@ -332,7 +377,7 @@ QFrame#TimingCell[active="true"] QLabel#TimingValue { color: $accent; }
 QLabel#TimingUnit { font-family: "$mono"; font-size: 11px; color: $muted; }
 QLabel#ScopeName { font-size: 12px; color: $muted; }
 QLabel#FreqFoot { font-family: "$mono"; font-size: 11px; color: $faint; }
-QLabel#FreqOK { font-family: "$mono"; font-size: 11px; color: $signal; }
+QLabel#FreqOK { font-family: "$mono"; font-size: 11px; color: $text; }
 QLabel#AlgoName { font-family: "$mono"; font-size: 11px; color: $muted; }
 
 /* tree */
@@ -340,7 +385,7 @@ QLabel#TreeName { font-size: 13px; color: $text_dim; }
 QLabel#TreeCount { font-family: "$mono"; font-size: 11px; color: $faint; }
 QFrame#TreeRow[kind="folder"] QLabel#TreeName { font-weight: 600; }
 QFrame#TreeRow[kind="folder"][active="true"] QLabel#TreeName { color: $accent_deep; }
-QFrame#TreeRow[kind="doc"][active="true"] QLabel#TreeName { color: $signal; }
+QFrame#TreeRow[kind="doc"][active="true"] QLabel#TreeName { color: $text; }
 QLabel#Dot { font-family: "$mono"; font-size: 12px; color: $faint; }
 QToolButton#Caret { background: transparent; border: none; color: $faint; font-family: "$mono"; font-size: 11px; padding: 0; }
 QToolButton#Caret:hover { color: $text; }
@@ -372,7 +417,7 @@ QLabel#EmptyHint { font-size: 12px; color: $faint; }
 /* bars / meters */
 QProgressBar { background: $line_soft; border: none; border-radius: 2px; }
 QProgressBar::chunk { background: $accent; border-radius: 2px; }
-QProgressBar#BarHot::chunk { background: $accent; }
+QProgressBar#BarHot::chunk { background: $signal; }
 QProgressBar#Bar::chunk { background: $text_dim; }
 QProgressBar#MeterD::chunk { background: $meter_d; }
 QProgressBar#MeterC::chunk { background: $meter_c; }
@@ -385,12 +430,12 @@ QLabel#MapKicker { font-family: "$mono"; font-size: 11px; color: $muted; }
 QLabel#MapTitle { font-family: "$serif"; font-size: 19px; font-weight: 600; color: $text; }
 QLabel#MapTitleEn { font-family: "$mono"; font-size: 11px; color: $faint; }
 QLabel#MapCenter { font-size: 12px; color: $muted; }
-QFrame#KickLine { background: $signal; border: none; }
+QFrame#KickLine { background: $accent; border: none; }
 QFrame#StatsBox { background: $card; border: 1px solid $line; border-radius: $radius; }
 QFrame#StatCell { background: transparent; border-right: 1px solid $line_soft; }
 QLabel#StatLabel { font-family: "$mono"; font-size: 11px; color: $faint; }
 QLabel#StatValue { font-family: "$mono"; font-size: 14px; color: $text; }
-QLabel#StatValueHot { font-family: "$mono"; font-size: 14px; color: $signal; }
+QLabel#StatValueHot { font-family: "$mono"; font-size: 14px; color: $text; }
 
 /* doc panel */
 QFrame#DocPanel { background: $panel; border-left: 1px solid $line; }
@@ -446,6 +491,14 @@ QLabel#ClusterBadge { font-family: "$mono"; font-size: 10px; color: $muted; bord
 QLabel#PathChain { font-size: 11px; color: $text_dim; }
 QCheckBox#FilterCheck { font-size: 11px; color: $muted; spacing: 4px; }
 QFrame#DocTreePanel { background: $panel_alt; border-right: 1px solid $line; }
+QLabel#PreviewTitle { font-family: "$serif"; font-size: 21px; font-weight: 600; color: $text; }
+QLabel#StatNumber { font-family: "$mono"; font-size: 26px; color: $accent; }
+QLabel#StatNumberAlt { font-family: "$mono"; font-size: 26px; color: $text; }
+QLabel#StatLabel { font-family: "$mono"; font-size: 11px; color: $muted; }
+QLabel#BlockMeta { font-family: "$mono"; font-size: 11px; color: $muted; }
+QLabel#PreviewPath { font-family: "$mono"; font-size: 11px; color: $muted; }
+QLabel#PreviewMeta { font-family: "$mono"; font-size: 11px; color: $muted; }
+QTextBrowser#PreviewText { background: transparent; border: none; color: $text_dim; }
     """
 )
 

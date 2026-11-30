@@ -32,6 +32,7 @@ def elide(text: str, font: QFont, width: int) -> str:
 
 class ClickableCard(QFrame):
     clicked = Signal()
+    double_clicked = Signal()
 
     def __init__(self, object_name: str = "ResultCard", parent=None) -> None:
         super().__init__(parent)
@@ -68,6 +69,13 @@ class ClickableCard(QFrame):
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            self.double_clicked.emit()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -107,20 +115,31 @@ class RailButton(QAbstractButton):
         self.update()
         super().leaveEvent(event)
 
+    def _cut_path(self, rect: QRect) -> QPainterPath:
+        cut = min(7, rect.width() // 3, rect.height() // 3)
+        path = QPainterPath()
+        path.moveTo(rect.left(), rect.top())
+        path.lineTo(rect.right(), rect.top())
+        path.lineTo(rect.right(), rect.bottom() - cut)
+        path.lineTo(rect.right() - cut, rect.bottom())
+        path.lineTo(rect.left(), rect.bottom())
+        path.closeSubpath()
+        return path
+
     def paintEvent(self, event) -> None:  # noqa: N802
         t = self._theme
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         rect = self.rect()
-        if self.isChecked():
-            p.fillRect(rect, QColor(t.accent))
-            p.fillRect(QRect(0, 0, 2, rect.height()), QColor(t.signal))
-        elif self._hover:
-            p.fillRect(rect, QColor(t.accent_soft))
-
         checked = self.isChecked()
-        glyph_color = QColor(t.on_accent if checked else t.text_dim)
-        text_color = QColor(t.on_accent if checked else t.muted)
+        if checked:
+            p.fillPath(self._cut_path(rect), QColor(t.signal))
+            p.fillRect(QRect(0, 0, 2, rect.height()), QColor("#161616"))
+        elif self._hover:
+            p.fillPath(self._cut_path(rect), QColor(t.accent_soft))
+
+        glyph_color = QColor("#161616" if checked else t.text_dim)
+        text_color = QColor("#161616" if checked else t.muted)
 
         self._draw_icon(p, glyph_color)
 

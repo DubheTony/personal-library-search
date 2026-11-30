@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 
 from main import _build_service
 from library_app.ui.main_window import MainWindow
+from library_app.usage import UsageStore
 from support import create_text_fixture
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,9 @@ class RealBackendGuiIntegrationTests(unittest.TestCase):
             sample_root.mkdir()
             create_text_fixture(sample_root)
             service, demo = _build_service(sample_root)
-            window = MainWindow(service)
+            window = MainWindow(
+                service, usage_store=UsageStore(Path(temp) / "usage.json")
+            )
             self.addCleanup(self.application.processEvents)
             self.addCleanup(window.deleteLater)
             self.addCleanup(window.close)
@@ -77,7 +80,9 @@ class RealBackendGuiIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as temp:
             missing_root = Path(temp) / "missing-library"
             service, demo = _build_service(missing_root)
-            window = MainWindow(service)
+            window = MainWindow(
+                service, usage_store=UsageStore(Path(temp) / "usage.json")
+            )
             self.addCleanup(self.application.processEvents)
             self.addCleanup(window.deleteLater)
             self.addCleanup(window.close)
