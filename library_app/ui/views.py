@@ -13,11 +13,13 @@ from typing import Optional
 
 from PySide6.QtCore import QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetrics,
     QPainter,
     QPen,
+    QPixmap,
     QTextBlockFormat,
     QTextCursor,
 )
@@ -1398,6 +1400,14 @@ class SortAnimWidget(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(180)
         self._timer.timeout.connect(self._tick)
+        self._hatch = QPixmap(
+            str(
+                Path(__file__).resolve().parents[1]
+                / "assets"
+                / "patterns"
+                / "sort-hatch.png"
+            )
+        )
         self.setMinimumHeight(260)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
@@ -1553,22 +1563,26 @@ class SortAnimWidget(QWidget):
         font.setPixelSize(8 if compact else 10)
         mono = QFont(theme.mono)
         mono.setPixelSize(8 if compact else 9)
+        done = self._index >= len(self._steps) - 1
         for index, (word, value) in enumerate(array):
             x = gap + index * (bar_w + gap)
             height = max(8.0, chart_h * value / max_value)
             rect = QRectF(x, baseline - height, bar_w, height)
-            done = self._index >= len(self._steps) - 1
             if done:
-                fill = QColor(theme.accent)
-                border = QColor(theme.accent)
+                border = QColor(theme.signal)
+                pen_width = 1.6
             elif index in active:
-                fill = QColor(theme.signal)
-                border = QColor(theme.accent)
+                border = QColor("#161616")
+                pen_width = 2.4
             else:
-                fill = QColor(theme.signal)
-                border = QColor(theme.accent)
-            p.setBrush(fill)
-            p.setPen(QPen(border, 2.0 if (index in active and not done) else 1.2))
+                border = QColor("#161616")
+                pen_width = 1.3
+            p.setBrush(
+                QBrush(self._hatch)
+                if not self._hatch.isNull()
+                else QColor(theme.signal if not done else theme.accent)
+            )
+            p.setPen(QPen(border, pen_width))
             p.drawRoundedRect(rect, theme.radius + 2, theme.radius + 2)
             p.setFont(mono)
             p.setPen(QColor(theme.text_dim))
