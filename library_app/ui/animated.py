@@ -1,85 +1,87 @@
-"""页面切换：旧页快照左移擦出，不做透明度叠加。"""
+"""页面切换：用酸性黄遮罩盖住旧页，在遮罩下换页，再滑出遮罩。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt
-from PySide6.QtGui import QColor, QPixmap, QRegion
-from PySide6.QtWidgets import QFrame, QLabel, QStackedWidget, QWidget
+from PySide6.QtCore import QEasingCurve, QRect, QTimer, Qt
+from PySide6.QtCore import QPropertyAnimation
+from PySide6.QtWidgets import QStackedWidget, QWidget
 
 from ..theme import Theme
 
 
 class FadeStack(QStackedWidget):
-    """旧页左移擦出；新页在下面直接露出，避免双层叠影。"""
-
-    def __init__(self, parent=None, duration: int = 280) -> None:
+    def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._overlay = QLabel(self)
-        self._overlay.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self._overlay.setScaledContents(True)
-        self._overlay.hide()
-        self._bg = "#F0F3F5"
-        self._edge = QFrame(self._overlay)
-        self._edge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self._edge.setStyleSheet("background:#161616; border:none;")
-        self._edge.hide()
-        self._animation = QPropertyAnimation(self._overlay, b"pos", self)
-        self._animation.setDuration(duration)
-        self._animation.setEasingCurve(QEasingCurve.InOutQuint)
-        self._animation.finished.connect(self._finish)
+        self._busy = False
+        self._pending: QWidget | None = None
+        self._mask = QWidget(self)
+        self._mask.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._mask.setStyleSheet("background:#FFFA00; border:none;")
+        self._mask.hide()
+        self._cover = QPropertyAnimation(self._mask, b"geometry", self)
+        self._cover.setDuration(200)
+        self._cover.setEasingCurve(QEasingCurve.InOutQuint)
+        self._cover.finished.connect(self._covered)
+        self._reveal = QPropertyAnimation(self._mask, b"geometry", self)
+        self._reveal.setDuration(220)
+        self._reveal.setEasingCurve(QEasingCurve.InOutQuint)
+        self._reveal.finished.connect(self._revealed)
 
     def set_theme(self, theme: Theme) -> None:
-        self._bg = theme.bg
-        self._edge.setStyleSheet(f"background:{theme.text}; border:none;")
+        return
 
     def setCurrentWidget(self, widget: QWidget) -> None:  # noqa: N802
         current = self.currentWidget()
         if widget is current or not self.isVisible() or current is None:
             super().setCurrentWidget(widget)
             return
-        snapshot = self._snapshot(current)
-        super().setCurrentWidget(widget)
-        if snapshot.isNull() or self.width() <= 0 or self.height() <= 0:
+        if self._busy:
+            self._pending = widget
             return
-        self._animation.stop()
-        self._overlay.setPixmap(snapshot)
-        self._overlay.setGeometry(0, 0, self.width(), self.height())
-        self._edge.setGeometry(self.width() - 2, 0, 2, self.height())
-        self._overlay.move(0, 0)
-        self._overlay.show()
-        self._overlay.raise_()
-        self._edge.show()
-        self._edge.raise_()
-        self._animation.setStartValue(QPoint(0, 0))
-        self._animation.setEndValue(QPoint(-self.width(), 0))
-        self._animation.start()
+        self._busy = True
+        self._pending = widget
+        width, height = self.width(), self.height()
+        if width <= 0 or height <= 0:
+            self._busy = False
+            self._pending = None
+            super().setCurrentWidget(widget)
+            return
+        self._mask.setGeometry(QRect(0, 0, 0, height))
+        self._mask.show()
+        self._mask.raise_()
+        self._cover.stop()
+        self._cover.setStartValue(QRect(0, 0, 0, height))
+        self._cover.setEndValue(QRect(0, 0, width, height))
+        self._cover.start()
 
-    def _snapshot(self, widget: QWidget) -> QPixmap:
-        size = widget.size()
-        if size.width() <= 0 or size.height() <= 0:
-            return QPixmap()
-        ratio = widget.devicePixelRatioF() or 1.0
-        pixmap = QPixmap(
-            max(1, int(size.width() * ratio)),
-            max(1, int(size.height() * ratio)),
-        )
-        pixmap.setDevicePixelRatio(ratio)
-        pixmap.fill(QColor(self._bg))
-        widget.render(
-            pixmap,
-            QPoint(),
-            QRegion(),
-            QWidget.RenderFlag.DrawChildren,
-        )
-        return pixmap
+    def _covered(self) -> None:
+        if self._pending is not None:
+            super().setCurrentWidget(self._pending)
+        self._mask.show()
+        self._mask.raise_()
+        QTimer.singleShot(60, self._start_reveal)
 
-    def _finish(self) -> None:
-        self._overlay.hide()
-        self._edge.hide()
-        self._overlay.move(0, 0)
+    def _start_reveal(self) -> None:
+        width, height = self.width(), self.height()
+        self._mask.setGeometry(QRect(0, 0, width, height))
+        self._mask.raise_()
+        self._reveal.stop()
+        self._reveal.setStartValue(QRect(0, 0, width, height))
+        self._reveal.setEndValue(QRect(width, 0, width, height))
+        self._reveal.start()
+
+    def _revealed(self) -> None:
+        self._mask.hide()
+        self._busy = False
+        pending = self._pending
+        self._pending = None
+        if pending is not None and pending is not self.currentWidget():
+            self.setCurrentWidget(pending)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
-        if self._overlay.isVisible():
-            self._animation.stop()
-            self._overlay.hide()
-            self._edge.hide()
+        if self._mask.isVisible():
+            self._cover.stop()
+            self._reveal.stop()
+            self._mask.hide()
+            self._busy = False
+            self._pending = None
         super().resizeEvent(event)

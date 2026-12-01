@@ -106,7 +106,7 @@ def _endfield_theme(
     row_hover: str,
 ) -> Theme:
     """终末地风味的单一强调色：黄只做填充，文字和线用墨色。"""
-    soft = "#3A3A1A" if is_dark else "#FFF7C2"
+    soft = "#FFFA00"
     accent = "#EDEDED" if is_dark else "#161616"
     accent_deep = "#FFFFFF" if is_dark else "#000000"
     on_accent = "#161616" if is_dark else "#FFFFFF"
@@ -499,6 +499,30 @@ QLabel#BlockMeta { font-family: "$mono"; font-size: 11px; color: $muted; }
 QLabel#PreviewPath { font-family: "$mono"; font-size: 11px; color: $muted; }
 QLabel#PreviewMeta { font-family: "$mono"; font-size: 11px; color: $muted; }
 QTextBrowser#PreviewText { background: transparent; border: none; color: $text_dim; }
+QFrame#TreeRow[active="true"] QLabel { color: #161616; }
+QFrame#ResultCard[active="true"] QLabel { color: #161616; }
+QFrame#ResultCard[active="true"] QPushButton, QFrame#ResultCard[active="true"] QPushButton:hover { color: #161616; }
+QFrame#TimingCell[active="true"] QLabel { color: #161616; }
+QFrame#Notice QLabel { color: #161616; }
+QLineEdit#SearchInput { selection-color: #161616; }
+QPushButton#ZoomButton:hover { color: #161616; }
+QPushButton#FreqSegment {
+    background: transparent;
+    border: 1px solid $line;
+    border-radius: $radius;
+    color: $muted;
+    font-family: "$mono";
+    font-size: 12px;
+    padding: 7px 13px;
+}
+QPushButton#FreqSegment:hover { border-color: $accent; color: $text; }
+QPushButton#FreqSegment:checked {
+    background: $accent;
+    border-color: $accent;
+    color: $on_accent;
+}
+QProgressBar#BarHot { border: 1px solid #161616; }
+QProgressBar#BarHot::chunk { background: $signal; }
     """
 )
 

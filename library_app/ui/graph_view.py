@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Property, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import Property, QPointF, QRectF, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..models import GraphView
 from ..theme import Theme
+
 
 
 class GraphViewWidget(QWidget):
@@ -30,6 +31,16 @@ class GraphViewWidget(QWidget):
         self._hover_id: int | None = None
         self._right_inset = 0
         self._path_nodes: list[int] = []
+        self._reveal = 1.0
+        self._pending_reveal = False
+        self._reveal_timer = QTimer(self)
+        self._reveal_timer.setInterval(16)
+        self._reveal_timer.timeout.connect(self._tick_reveal)
+        self._flash = 0.0
+        self._flash_pending = False
+        self._flash_timer = QTimer(self)
+        self._flash_timer.setInterval(16)
+        self._flash_timer.timeout.connect(self._tick_flash)
         self.setMouseTracking(True)
         self.setMinimumSize(320, 240)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -55,6 +66,47 @@ class GraphViewWidget(QWidget):
         self._preset_label = preset_label
         self._hover_id = None
         self._path_nodes = []
+        self._reveal = 0.0
+        self._pending_reveal = True
+        self._reveal_timer.stop()
+        self._flash = 0.0
+        self._flash_pending = True
+        self._flash_timer.stop()
+        if self.isVisible():
+            self._start_reveal()
+            self._start_flash()
+        else:
+            self.update()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._pending_reveal:
+            self._start_reveal()
+        if self._flash_pending:
+            self._start_flash()
+
+    def _start_reveal(self) -> None:
+        self._reveal = 0.0
+        self._pending_reveal = False
+        self._reveal_timer.start()
+        self.update()
+
+    def _tick_reveal(self) -> None:
+        self._reveal = min(1.0, self._reveal + 0.055)
+        if self._reveal >= 1.0:
+            self._reveal_timer.stop()
+        self.update()
+
+    def _start_flash(self) -> None:
+        self._flash = 1.0
+        self._flash_pending = False
+        self._flash_timer.start()
+        self.update()
+
+    def _tick_flash(self) -> None:
+        self._flash = max(0.0, self._flash - 0.06)
+        if self._flash <= 0.0:
+            self._flash_timer.stop()
         self.update()
 
     def set_paths(self, paths: dict[int, str]) -> None:
@@ -111,9 +163,18 @@ class GraphViewWidget(QWidget):
 
         self._draw_rings(p, t, center, r1, r2)
         if self._graph is not None:
+            reveal = 1.0 - (1.0 - self._reveal) ** 3
+            self._draw_hulls(p, t, pos, reveal)
+            p.save()
+            p.setOpacity(reveal)
             self._draw_edges(p, t, pos)
             self._draw_path_edges(p, t, pos)
             self._draw_nodes(p, t, pos)
+            p.restore()
+            if self._flash > 0.0:
+                wash = QColor(t.signal)
+                wash.setAlpha(int(45 * self._flash))
+                p.fillRect(self._available(), wash)
         else:
             self._draw_empty(p, t)
         self._draw_legend_compact(p, t)
@@ -170,6 +231,100 @@ class GraphViewWidget(QWidget):
         p.setBrush(Qt.NoBrush)
         p.drawEllipse(center, r1, r1)
         p.drawEllipse(center, r2, r2)
+
+    @staticmethod
+    def _convex_hull(points: list[QPointF]) -> list[QPointF]:
+        unique = sorted({(round(point.x(), 3), round(point.y(), 3)) for point in points})
+        if len(unique) < 3:
+            return []
+
+        def cross(o, a, b) -> float:
+            return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+        lower = []
+        for point in unique:
+            while len(lower) >= 2 and cross(lower[-2], lower[-1], point) <= 0:
+                lower.pop()
+            lower.append(point)
+        upper = []
+        for point in reversed(unique):
+            while len(upper) >= 2 and cross(upper[-2], upper[-1], point) <= 0:
+                upper.pop()
+            upper.append(point)
+        hull = lower[:-1] + upper[:-1]
+        return [QPointF(x, y) for x, y in hull]
+
+    @staticmethod
+    def _smooth_closed(points: list[QPointF]) -> QPainterPath:
+        path = QPainterPath()
+        count = len(points)
+        if count < 3:
+            return path
+        path.moveTo(points[0])
+        for index in range(count):
+            p0 = points[(index - 1) % count]
+            p1 = points[index]
+            p2 = points[(index + 1) % count]
+            p3 = points[(index + 2) % count]
+            c1 = p1 + (p2 - p0) * 0.18
+            c2 = p2 - (p3 - p1) * 0.18
+            path.cubicTo(c1, c2, p2)
+        path.closeSubpath()
+        return path
+
+    def _draw_hulls(
+        self,
+        p: QPainter,
+        t: Theme,
+        pos: dict[int, QPointF],
+        reveal: float,
+    ) -> None:
+        if self._graph is None:
+            return
+        groups: dict[int, list[QPointF]] = {}
+        node_cluster: dict[int, int] = {}
+        for node in self._graph.nodes:
+            cluster_id = getattr(node, "cluster_id", None)
+            point = pos.get(node.doc_id)
+            if cluster_id is None or point is None:
+                continue
+            groups.setdefault(cluster_id, []).append(point)
+            node_cluster[node.doc_id] = cluster_id
+
+        hover_cluster = node_cluster.get(self._hover_id) if self._hover_id is not None else None
+        for cluster_id, points in groups.items():
+            if len(points) < 3:
+                continue
+            hull = self._convex_hull(points)
+            if len(hull) < 3:
+                continue
+            cx = sum(point.x() for point in hull) / len(hull)
+            cy = sum(point.y() for point in hull) / len(hull)
+            padding = self._node_radius + 16
+            expanded = []
+            for point in hull:
+                dx, dy = point.x() - cx, point.y() - cy
+                distance = math.hypot(dx, dy) or 1.0
+                expanded.append(
+                    QPointF(
+                        point.x() + dx / distance * padding,
+                        point.y() + dy / distance * padding,
+                    )
+                )
+            path = self._smooth_closed(expanded)
+            hovered = cluster_id == hover_cluster
+            fill = QColor(t.signal if hovered else t.accent)
+            fill.setAlpha(30 if hovered else (14 if t.is_dark else 10))
+            stroke = QColor(t.accent if hovered else t.line)
+            stroke.setAlpha(200 if hovered else 150)
+            opacity = reveal * (1.0 if hover_cluster is None or hovered else 0.38)
+            p.save()
+            p.setOpacity(opacity)
+            p.setBrush(fill)
+            p.setPen(QPen(stroke, 2.0 if hovered else 1.0))
+            p.drawPath(path)
+            p.restore()
+        p.setBrush(Qt.NoBrush)
 
     def _draw_edges(self, p: QPainter, t: Theme, pos: dict[int, QPointF]) -> None:
         assert self._graph is not None
@@ -243,14 +398,6 @@ class GraphViewWidget(QWidget):
         center_font = QFont(t.serif)
         center_font.setPixelSize(13)
         center_font.setBold(True)
-        cluster_palette = [
-            t.meter_d,
-            t.meter_c,
-            t.edge_struct,
-            t.node_stroke,
-            t.text_dim,
-            t.muted,
-        ]
         cluster_font = QFont(t.mono)
         cluster_font.setPixelSize(9)
 
@@ -261,11 +408,11 @@ class GraphViewWidget(QWidget):
             is_center = node.hop == 0
             radius = 25.0 if is_center else self._node_radius
             hover = self._hover_id == node.doc_id
+            if hover and not is_center:
+                radius += 2.0
             fill = QColor(t.center_fill if is_center else t.node_fill)
             stroke = QColor(t.center_fill if is_center else t.node_stroke)
             cluster_id = getattr(node, "cluster_id", None)
-            if cluster_id is not None:
-                stroke = QColor(cluster_palette[cluster_id % len(cluster_palette)])
             if hover:
                 stroke = QColor(t.accent)
             if node.doc_id in self._path_nodes:

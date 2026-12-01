@@ -68,7 +68,7 @@ def main() -> int:
             window.setWindowTitle("ATLAS · 个人资料库（演示数据）")
         splash.finish(window)
 
-    QTimer.singleShot(80, boot)
+    QTimer.singleShot(splash.LINEAR_MS + 100, boot)
     return app.exec()
 
 

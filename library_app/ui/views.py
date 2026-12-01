@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, Signal
+from PySide6.QtCore import QRectF, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QFrame,
-    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -371,8 +370,6 @@ class DirectoryView(QWidget):
         self._theme: Theme = controller.theme
         self._preview_doc_id = None
         self._preview_is_continue = False
-        self._rendered_doc_id = None
-        self._preview_anim = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -442,12 +439,16 @@ class DirectoryView(QWidget):
         self.preview_excerpt.setFrameShape(QFrame.NoFrame)
         self.preview_excerpt.setOpenExternalLinks(False)
         self.preview_excerpt.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.preview_excerpt.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.preview_excerpt.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.preview_excerpt.document().setDocumentMargin(0)
         self.preview_excerpt.setStyleSheet(
             "QTextBrowser#PreviewText { background: transparent; border: none; padding: 0; }"
         )
         self.preview_excerpt.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        preview_font = QFont(self._theme.serif)
+        preview_font.setPixelSize(13)
+        self.preview_excerpt.setFont(preview_font)
+        self.preview_excerpt.document().setDefaultFont(preview_font)
         preview_lay.addWidget(self.preview_title)
         preview_lay.addWidget(self.preview_path)
         preview_lay.addWidget(self.preview_meta)
@@ -631,8 +632,6 @@ class DirectoryView(QWidget):
 
     def _render_preview(self) -> None:
         doc = self.c.docs_by_id.get(self._preview_doc_id)
-        changed = doc is not None and doc.doc_id != self._rendered_doc_id
-        self._rendered_doc_id = doc.doc_id if doc is not None else None
         if doc is None:
             self.preview_mode.setText("")
             self.preview_title.setText("从左侧目录选一篇文档")
@@ -662,23 +661,6 @@ class DirectoryView(QWidget):
         if len(text) > 240:
             text = text[:240] + "…"
         self._set_preview_body(text or "这篇文档没有正文。")
-        if changed:
-            self._fade_preview()
-
-    def _fade_preview(self) -> None:
-        if self._preview_anim is not None:
-            self._preview_anim.stop()
-            self.preview_excerpt.setGraphicsEffect(None)
-        effect = QGraphicsOpacityEffect(self.preview_excerpt)
-        self.preview_excerpt.setGraphicsEffect(effect)
-        anim = QPropertyAnimation(effect, b"opacity", self)
-        anim.setDuration(120)
-        anim.setStartValue(0.35)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.OutQuint)
-        anim.finished.connect(lambda: self.preview_excerpt.setGraphicsEffect(None))
-        self._preview_anim = anim
-        anim.start()
 
     def _set_preview_body(self, text: str) -> None:
         body = esc(text).replace(chr(10), "<br>")
@@ -841,6 +823,10 @@ class DirectoryView(QWidget):
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme
         self.format_bar.set_theme(theme)
+        preview_font = QFont(theme.serif)
+        preview_font.setPixelSize(13)
+        self.preview_excerpt.setFont(preview_font)
+        self.preview_excerpt.document().setDefaultFont(preview_font)
 
 
 class SearchView(QWidget):
@@ -1073,7 +1059,7 @@ class HeapView(QWidget):
         super().__init__(parent)
         self._items: list[WordCount] = []
         self._theme: Optional[Theme] = None
-        self.setMinimumHeight(210)
+        self.setMinimumHeight(250)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
     def set_items(self, items: list[WordCount]) -> None:
@@ -1113,9 +1099,10 @@ class HeapView(QWidget):
 
         place(0, 0, 8.0, self.width() - 8.0)
         max_depth = max(depth for _, depth in positions.values())
-        gap = max(40.0, min(62.0, (self.height() - 34) / (max_depth + 1)))
-        top = 18.0
-        box_h = 28.0
+        box_h = 42.0
+        gap = max(58.0, min(86.0, (self.height() - box_h - 36) / max(1, max_depth)))
+        content_h = max_depth * gap + box_h
+        top = max(18.0, (self.height() - content_h) / 2.0)
         levels: dict[int, list[float]] = {}
         for x, depth in positions.values():
             levels.setdefault(depth, []).append(x)
@@ -1125,14 +1112,14 @@ class HeapView(QWidget):
                 for xs in levels.values()
                 for left, right in zip(sorted(xs), sorted(xs)[1:])
             ),
-            default=80.0,
+            default=90.0,
         )
-        box_w = max(42.0, min(64.0, min_gap - 8.0))
+        box_w = max(54.0, min(86.0, min_gap - 12.0))
 
         points = {
             index: (x, top + depth * gap) for index, (x, depth) in positions.items()
         }
-        p.setPen(QPen(QColor(theme.line), 1))
+        p.setPen(QPen(QColor(theme.line), 1.4))
         for index in range(count):
             for child in (index * 2 + 1, index * 2 + 2):
                 if child < count:
@@ -1144,29 +1131,35 @@ class HeapView(QWidget):
                     )
 
         font = QFont(theme.mono)
-        font.setPixelSize(9)
+        font.setPixelSize(10 if box_w >= 68 else 9)
         p.setFont(font)
         for index, (c, word) in enumerate(heap):
             x, y = points[index]
             box = QRectF(x - box_w / 2, y, box_w, box_h)
-            p.setBrush(QColor(theme.card))
-            p.setPen(QPen(QColor(theme.accent if index == 0 else theme.line), 1.2))
+            root = index == 0
+            p.setBrush(QColor(theme.signal if root else theme.panel_alt))
+            p.setPen(QPen(QColor(theme.accent if root else theme.line), 1.6 if root else 1.2))
             p.drawRoundedRect(box, theme.radius + 2, theme.radius + 2)
+            if not root:
+                p.fillRect(
+                    QRectF(box.left() + 1, box.top() + 4, 3, box_h - 8),
+                    QColor(theme.signal),
+                )
             label = word if len(word) <= 6 else word[:5] + "…"
-            p.setPen(QColor(theme.text))
+            p.setPen(QColor("#161616" if root else theme.text))
             p.drawText(
-                int(box.left() + 4),
+                int(box.left() + 7),
                 int(box.top()),
-                int(box_w - 8),
-                int(box_h - 10),
+                int(box_w - 14),
+                int(box_h - 12),
                 Qt.AlignLeft | Qt.AlignVCenter,
                 label,
             )
-            p.setPen(QColor(theme.muted))
+            p.setPen(QColor("#161616" if root else theme.muted))
             p.drawText(
-                int(box.left() + 4),
+                int(box.left() + 7),
                 int(box.top() + box_h - 12),
-                int(box_w - 8),
+                int(box_w - 14),
                 10,
                 Qt.AlignRight | Qt.AlignVCenter,
                 str(c),
@@ -1177,9 +1170,13 @@ class HeapView(QWidget):
 
 
 class HashGrid(QWidget):
-    """词云：字号随出现次数增长，进入页面时交错浮现。"""
+    """词云：前 20 个词按名次套用预设字号，进入页面时交错浮现。"""
 
     MAX_WORDS = 20
+    WORD_SIZES = (
+        36, 33, 30, 28, 26, 24, 22, 21, 20, 19,
+        18, 17, 16, 15, 14, 13, 12, 11, 10, 9,
+    )
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -1250,15 +1247,12 @@ class HashGrid(QWidget):
         )
         if self._layout_key == key and self._layout_cache is not None:
             return self._layout_cache
-        max_count = max((item.count for item in items), default=1) or 1
-        max_px = max(10, min(34, int(height * 0.24)))
-        min_px = 8
         center_x, center_y = width / 2.0, height / 2.0
         placed: list[tuple[WordCount, QRectF, QFont, QColor]] = []
         for index, item in enumerate(items):
-            size = round(min_px + (max_px - min_px) * math.sqrt(item.count / max_count))
+            size = self.WORD_SIZES[min(index, len(self.WORD_SIZES) - 1)]
             font = QFont(theme.serif if theme else "serif")
-            font.setPixelSize(max(8, size))
+            font.setPixelSize(max(9, size))
             font.setBold(index < 3)
             metrics = QFontMetrics(font)
             word_width = metrics.horizontalAdvance(item.word) + 10
@@ -1565,19 +1559,16 @@ class SortAnimWidget(QWidget):
             rect = QRectF(x, baseline - height, bar_w, height)
             done = self._index >= len(self._steps) - 1
             if done:
-                fill = QColor(theme.signal)
+                fill = QColor(theme.accent)
                 border = QColor(theme.accent)
             elif index in active:
-                fill = QColor(theme.text_dim)
-                border = QColor(theme.text_dim)
-            elif index in finished:
-                fill = QColor(theme.muted)
-                border = QColor(theme.muted)
+                fill = QColor(theme.signal)
+                border = QColor(theme.accent)
             else:
-                fill = QColor(theme.line)
-                border = QColor(theme.line)
+                fill = QColor(theme.signal)
+                border = QColor(theme.accent)
             p.setBrush(fill)
-            p.setPen(QPen(border, 1.2))
+            p.setPen(QPen(border, 2.0 if (index in active and not done) else 1.2))
             p.drawRoundedRect(rect, theme.radius + 2, theme.radius + 2)
             p.setFont(mono)
             p.setPen(QColor(theme.text_dim))
@@ -1651,10 +1642,19 @@ class SortPage(QFrame):
         self.anim.changed.connect(self._on_changed)
         self.anim.playing_changed.connect(self._on_playing)
 
-    def set_data(self, items: list[WordCount], quick_ms: float, merge_ms: float) -> None:
-        self.compare_label.setText(
-            f"本次前 {len(items)} 个词：快速 {quick_ms:.2f} ms · 归并 {merge_ms:.2f} ms"
-        )
+    def set_data(
+        self,
+        items: list[WordCount],
+        quick_ms: float,
+        merge_ms: float,
+        show_timing: bool = True,
+    ) -> None:
+        if show_timing:
+            self.compare_label.setText(
+                f"本次前 {len(items)} 个词：快速 {quick_ms:.2f} ms · 归并 {merge_ms:.2f} ms"
+            )
+        else:
+            self.compare_label.setText(f"本次前 {len(items)} 个词")
         self._auto_played = False
         self.anim.set_items(items)
 
@@ -1703,7 +1703,7 @@ class FrequencyView(QWidget):
         self.scope_buttons: dict[str, QPushButton] = {}
         for key, text in (("doc", "当前文档"), ("folder", "当前目录"), ("all", "全库")):
             button = QPushButton(text)
-            button.setObjectName("Segment")
+            button.setObjectName("FreqSegment")
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(
@@ -1722,7 +1722,7 @@ class FrequencyView(QWidget):
         self.algo_buttons: dict[str, QPushButton] = {}
         for key, text in (("top", "Top-K 堆"), ("quick", "快速排序"), ("merge", "归并排序")):
             button = QPushButton(text)
-            button.setObjectName("Segment")
+            button.setObjectName("FreqSegment")
             button.setCheckable(True)
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(
@@ -1848,7 +1848,7 @@ class FrequencyView(QWidget):
             grid_host = QWidget()
             grid = QGridLayout(grid_host)
             grid.setContentsMargins(0, 0, 0, 0)
-            grid.setHorizontalSpacing(18)
+            grid.setHorizontalSpacing(12)
             grid.setVerticalSpacing(0)
             for position, item in enumerate(top_words, start=1):
                 grid.addWidget(
@@ -1873,8 +1873,13 @@ class FrequencyView(QWidget):
         )
         if is_new_report:
             demo_items = top_words
-            self.quick_page.set_data(demo_items, report.quick_ms, report.merge_ms)
-            self.merge_page.set_data(demo_items, report.quick_ms, report.merge_ms)
+            show_timing = not getattr(self.c, "is_demo", False)
+            self.quick_page.set_data(
+                demo_items, report.quick_ms, report.merge_ms, show_timing
+            )
+            self.merge_page.set_data(
+                demo_items, report.quick_ms, report.merge_ms, show_timing
+            )
             self._last_report = report
         if index == 1:
             self.quick_page.maybe_autoplay()
@@ -1908,7 +1913,7 @@ class FrequencyView(QWidget):
         row_lay.addWidget(word)
         row_lay.addWidget(bar, 1)
         row_lay.addWidget(count)
-        row.setFixedHeight(28)
+        row.setFixedHeight(24)
         return row
 
     def set_theme(self, theme: Theme) -> None:
@@ -1934,6 +1939,8 @@ class RecommendView(QWidget):
         self._has_clusters = False
         self._items_by_id: dict[int, RecommendationItem] = {}
         self._cards: dict[int, ClickableCard] = {}
+        self._last_doc_id: int | None = None
+        self._show_graph = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -1979,6 +1986,7 @@ class RecommendView(QWidget):
         preset_lay.addSpacing(12)
         self.weights = QLabel("")
         self.weights.setObjectName("MonoMuted")
+        self.weights.hide()
         preset_lay.addWidget(self.weights)
         root.addWidget(preset_row)
 
@@ -1993,8 +2001,85 @@ class RecommendView(QWidget):
 
         graph_card = QFrame()
         graph_card.setObjectName("AlgoCard")
-        graph_lay = QVBoxLayout(graph_card)
-        graph_lay.setContentsMargins(12, 10, 12, 12)
+        right_lay = QVBoxLayout(graph_card)
+        right_lay.setContentsMargins(14, 12, 14, 12)
+        right_lay.setSpacing(8)
+
+        right_head = QHBoxLayout()
+        right_head.setContentsMargins(0, 0, 0, 0)
+        right_head.setSpacing(6)
+        self.right_title = QLabel("阅读线索")
+        self.right_title.setObjectName("SectionTitle")
+        self.graph_toggle = QPushButton("查看关系图")
+        self.graph_toggle.setObjectName("LinkButton")
+        self.graph_toggle.setCursor(Qt.PointingHandCursor)
+        self.graph_toggle.clicked.connect(self._toggle_graph)
+        right_head.addWidget(self.right_title)
+        right_head.addStretch(1)
+        right_head.addWidget(self.graph_toggle)
+        right_lay.addLayout(right_head)
+
+        self.right_stack = QStackedWidget()
+        self.insight_page = QWidget()
+        insight_lay = QVBoxLayout(self.insight_page)
+        insight_lay.setContentsMargins(0, 0, 0, 0)
+        insight_lay.setSpacing(10)
+
+        last_kicker = QLabel("因为你读过")
+        last_kicker.setObjectName("AlgoTitle")
+        self.last_title = QLabel("还没有阅读记录")
+        self.last_title.setObjectName("RowTitle")
+        self.last_title.setWordWrap(True)
+        self.last_path = QLabel("")
+        self.last_path.setObjectName("RowPath")
+        self.last_path.setWordWrap(True)
+        self.last_meta = QLabel("")
+        self.last_meta.setObjectName("MonoFaint")
+        last_actions = QHBoxLayout()
+        last_actions.setContentsMargins(0, 0, 0, 0)
+        last_actions.setSpacing(10)
+        self.last_continue = QPushButton("继续阅读")
+        self.last_continue.setObjectName("LinkButton")
+        self.last_continue.setCursor(Qt.PointingHandCursor)
+        self.last_continue.clicked.connect(self._open_last)
+        self.last_seed = QPushButton("从这里推荐")
+        self.last_seed.setObjectName("LinkButton")
+        self.last_seed.setCursor(Qt.PointingHandCursor)
+        self.last_seed.clicked.connect(self._seed_last)
+        last_actions.addWidget(self.last_continue)
+        last_actions.addWidget(self.last_seed)
+        last_actions.addStretch(1)
+        insight_lay.addWidget(last_kicker)
+        insight_lay.addWidget(self.last_title)
+        insight_lay.addWidget(self.last_path)
+        insight_lay.addWidget(self.last_meta)
+        insight_lay.addLayout(last_actions)
+
+        why_kicker = QLabel("为什么推荐")
+        why_kicker.setObjectName("AlgoTitle")
+        why_head = QHBoxLayout()
+        why_head.setContentsMargins(0, 0, 0, 0)
+        why_head.setSpacing(6)
+        self.why_title = QLabel("点一条相关阅读")
+        self.why_title.setObjectName("RowTitle")
+        self.why_title.setWordWrap(True)
+        self.why_badge = QLabel("")
+        self.why_badge.setObjectName("ClusterBadge")
+        self.why_badge.hide()
+        why_head.addWidget(self.why_title, 1)
+        why_head.addWidget(self.why_badge, 0, Qt.AlignTop)
+        self.why_path = QLabel("左下每条推荐都有一句理由；选中后这里显示它和起点的关系。")
+        self.why_path.setObjectName("PathChain")
+        self.why_path.setWordWrap(True)
+        insight_lay.addWidget(why_kicker)
+        insight_lay.addLayout(why_head)
+        insight_lay.addWidget(self.why_path)
+        insight_lay.addStretch(1)
+        self.right_stack.addWidget(self.insight_page)
+
+        self.graph_page = QWidget()
+        graph_lay = QVBoxLayout(self.graph_page)
+        graph_lay.setContentsMargins(0, 0, 0, 0)
         graph_lay.setSpacing(4)
 
         self.path_panel = QWidget()
@@ -2047,6 +2132,9 @@ class RecommendView(QWidget):
         graph_lay.addWidget(graph_title)
         graph_lay.addWidget(self.graph_sub)
         graph_lay.addWidget(self.graph, 1)
+        self.right_stack.addWidget(self.graph_page)
+        self.right_stack.setCurrentWidget(self.insight_page)
+        right_lay.addWidget(self.right_stack, 1)
         body_lay.addWidget(graph_card, 2)
 
     # ---------- 数据 ----------
@@ -2078,18 +2166,12 @@ class RecommendView(QWidget):
         self.path_panel.setVisible(self._has_paths)
         self.path_hint.hide()
 
-        subtitle = f"起点：《{center_title}》" if center_title else "还没有推荐起点"
-        if self._has_clusters and view is not None:
-            cluster_sizes = getattr(view, "cluster_sizes", {}) or {}
-            center_cluster = getattr(view, "center_cluster_id", None)
-            center_size = cluster_sizes.get(center_cluster, 0)
-            cross_count = sum(
-                1 for item in items if not getattr(item, "same_cluster", False)
-            )
-            subtitle += (
-                f" · 当前文档所在资料簇 {center_size} 篇 · "
-                f"跨簇推荐 {cross_count} 篇"
-            )
+        shown = min(len(items), 5)
+        subtitle = (
+            f"以《{center_title}》为起点 · {shown} 篇相关阅读"
+            if center_title
+            else "还没有推荐起点"
+        )
         self.header.set_sub(subtitle)
 
         if self._selected_doc_id not in self._items_by_id:
@@ -2097,13 +2179,20 @@ class RecommendView(QWidget):
 
         if view is None:
             clear_layout(self.list_lay)
+            self._refresh_last_access()
             self.graph.set_graph(GraphView(nodes=[], edges=[]), "", "")
             self.graph.set_highlight_path([])
+            self._update_insight()
             return
         self.graph.set_graph(view.graph, center_title, preset)
         self.graph.set_paths(self.c.paths)
         self._rebuild_list()
+        self._refresh_last_access()
+        if self._selected_doc_id is None and self._cards:
+            self._selected_doc_id = next(iter(self._cards))
+            self._cards[self._selected_doc_id].set_active(True)
         self._update_path_panel()
+        self._update_insight()
 
     def _filtered_items(self):
         items = list(self._view.items) if self._view is not None else []
@@ -2116,7 +2205,8 @@ class RecommendView(QWidget):
         self._cards: dict[int, ClickableCard] = {}
         if self._view is None:
             return
-        if not self._view.items:
+        items = self._filtered_items()[:5]
+        if not items:
             empty = QLabel("没有其他文档可以推荐")
             empty.setObjectName("EmptyTitle")
             hint = QLabel("至少需要两篇文档。")
@@ -2127,9 +2217,7 @@ class RecommendView(QWidget):
             return
 
         visible_ids = set()
-        for index, item in enumerate(self._view.items, start=1):
-            if self._only_same and not getattr(item, "same_cluster", False):
-                continue
+        for index, item in enumerate(items, start=1):
             visible_ids.add(item.doc_id)
             card = ClickableCard("RecCard")
             lay = QHBoxLayout(card)
@@ -2155,9 +2243,6 @@ class RecommendView(QWidget):
                 )
                 badge.setObjectName("ClusterBadge")
                 top.addWidget(badge, 0, Qt.AlignTop)
-            total = QLabel(f"{item.scores.total:.2f}")
-            total.setObjectName("RecTotal")
-            top.addWidget(total, 0, Qt.AlignTop)
             body.addLayout(top)
 
             path_row = QHBoxLayout()
@@ -2173,32 +2258,6 @@ class RecommendView(QWidget):
             path_row.addWidget(open_btn, 0)
             body.addLayout(path_row)
 
-            for label, value, meter in (
-                ("目录", item.scores.directory, "MeterD"),
-                ("正文", item.scores.content, "MeterC"),
-                ("关键词", item.scores.keywords, "MeterK"),
-            ):
-                row = QHBoxLayout()
-                row.setContentsMargins(0, 0, 0, 0)
-                row.setSpacing(6)
-                name = QLabel(label)
-                name.setObjectName("MonoFaint")
-                name.setFixedWidth(42)
-                bar = QProgressBar()
-                bar.setObjectName(meter)
-                bar.setRange(0, 100)
-                bar.setValue(int(round(max(0.0, min(1.0, value)) * 100)))
-                bar.setTextVisible(False)
-                bar.setFixedHeight(4)
-                bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-                value_label = QLabel(f"{value:.2f}")
-                value_label.setObjectName("MonoFaint")
-                value_label.setFixedWidth(30)
-                value_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                row.addWidget(name)
-                row.addWidget(bar, 1)
-                row.addWidget(value_label)
-                body.addLayout(row)
             reason = QLabel(item.reason)
             reason.setObjectName("Reason")
             reason.setWordWrap(True)
@@ -2213,14 +2272,9 @@ class RecommendView(QWidget):
             self.list_lay.addWidget(card)
 
         if self._selected_doc_id not in visible_ids:
-            self._selected_doc_id = None
-        if not visible_ids:
-            empty = QLabel("当前筛选下没有推荐")
-            empty.setObjectName("EmptyTitle")
-            hint = QLabel("取消“只看同簇”试试。")
-            hint.setObjectName("Note")
-            self.list_lay.addWidget(empty)
-            self.list_lay.addWidget(hint)
+            self._selected_doc_id = next(iter(self._cards), None)
+        if self._selected_doc_id is not None:
+            self._cards[self._selected_doc_id].set_active(True)
         self.list_lay.addStretch(1)
 
     def _select_item(self, doc_id: int) -> None:
@@ -2230,12 +2284,111 @@ class RecommendView(QWidget):
         for item_id, card in self._cards.items():
             card.set_active(item_id == doc_id)
         self._update_path_panel()
+        self._update_insight()
+
+    def _toggle_graph(self) -> None:
+        self._show_graph = not getattr(self, "_show_graph", False)
+        if self._show_graph:
+            self.right_title.setText("关系图")
+            self.graph_toggle.setText("返回阅读线索")
+            self.right_stack.setCurrentWidget(self.graph_page)
+            self._update_path_panel()
+        else:
+            self.right_title.setText("阅读线索")
+            self.graph_toggle.setText("查看关系图")
+            self.right_stack.setCurrentWidget(self.insight_page)
+            self._update_insight()
 
     def _set_path_mode(self, mode: str) -> None:
         if mode not in ("hops", "strength"):
             return
         self._path_mode = mode
         self._update_path_panel()
+        self._update_insight()
+
+    def _refresh_last_access(self) -> None:
+        existing = set(self.c.paths.values())
+        last_path = self.c.usage.last_opened(existing)
+        doc = next(
+            (doc for doc in self.c.all_docs if doc.relative_path == last_path),
+            None,
+        )
+        self._last_doc_id = doc.doc_id if doc is not None else None
+        if doc is None:
+            self.last_title.setText("还没有阅读记录")
+            self.last_path.setText("打开一篇文档后，这里会显示上次阅读。")
+            self.last_meta.setText("")
+            self.last_continue.hide()
+            self.last_seed.hide()
+            return
+        count, last = self.c.usage.stats(doc.relative_path)
+        self.last_title.setText(doc.title)
+        self.last_path.setText(doc.relative_path)
+        when = self._format_relative(last)
+        if doc.doc_id == self.c.center_id:
+            self.last_meta.setText(f"当前推荐起点 · {when}")
+            self.last_seed.hide()
+        else:
+            self.last_meta.setText(f"上次读到 · {when}")
+            self.last_seed.show()
+        self.last_continue.show()
+
+    def _open_last(self) -> None:
+        if self._last_doc_id is not None:
+            self.c.open_doc(self._last_doc_id)
+
+    def _seed_last(self) -> None:
+        if self._last_doc_id is not None:
+            self.c.set_start_for_doc(self._last_doc_id)
+
+    def _update_insight(self) -> None:
+        item = self._items_by_id.get(self._selected_doc_id)
+        if item is None:
+            self.why_title.setText("点一条相关阅读")
+            self.why_badge.hide()
+            self.why_path.setText("左侧每条推荐都有一句理由；选中后这里显示它和起点的关系。")
+            return
+        self.why_title.setText(item.title)
+        if self._has_clusters:
+            self.why_badge.setText(
+                "同簇" if getattr(item, "same_cluster", False) else "跨簇"
+            )
+            self.why_badge.show()
+        else:
+            self.why_badge.hide()
+        paths = getattr(item, "paths", {}) or {}
+        key = "dijkstra" if self._path_mode == "strength" else "bfs"
+        path = paths.get(key)
+        if path is None or not path.nodes:
+            self.why_path.setText(item.reason)
+            return
+        parts = [f"《{path.nodes[0].title}》"]
+        for segment, node in zip(path.segments, path.nodes[1:]):
+            parts.append(f" → {segment.basis} → 《{node.title}》")
+        self.why_path.setText("".join(parts))
+
+    @staticmethod
+    def _format_relative(last: str | None) -> str:
+        if not last:
+            return ""
+        try:
+            from datetime import datetime
+
+            moment = datetime.fromisoformat(last)
+            seconds = max(0, int((datetime.now() - moment).total_seconds()))
+        except ValueError:
+            return last
+        if seconds < 60:
+            return "刚刚"
+        if seconds < 3600:
+            return f"{seconds // 60} 分钟前"
+        if seconds < 86400:
+            return f"{seconds // 3600} 小时前"
+        if seconds < 172800:
+            return "昨天"
+        if seconds < 7 * 86400:
+            return f"{seconds // 86400} 天前"
+        return moment.strftime("%m-%d")
 
     def _update_path_panel(self) -> None:
         for key, button in self.path_mode_buttons.items():
@@ -2305,7 +2458,11 @@ class RecommendView(QWidget):
         if checked and item is not None and not getattr(item, "same_cluster", False):
             self._selected_doc_id = None
         self._rebuild_list()
+        if self._selected_doc_id is None and self._cards:
+            self._selected_doc_id = next(iter(self._cards))
+            self._cards[self._selected_doc_id].set_active(True)
         self._update_path_panel()
+        self._update_insight()
 
     def set_theme(self, theme: Theme) -> None:
         self._theme = theme

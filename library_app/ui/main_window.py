@@ -68,6 +68,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         register_fonts()
         self.service = service
+        self.is_demo = bool(getattr(service, "is_demo", False))
         self.usage = usage_store or UsageStore(default_usage_path())
         self.summary: LoadSummary = service.load()
         self.tree_root: TreeItem = service.get_tree()
@@ -250,7 +251,7 @@ class MainWindow(QMainWindow):
     def _build_rail(self) -> QFrame:
         rail = QFrame()
         rail.setObjectName("Rail")
-        rail.setFixedWidth(64)
+        rail.setFixedWidth(96)
         rail_lay = QVBoxLayout(rail)
         rail_lay.setContentsMargins(0, 8, 0, 0)
         rail_lay.setSpacing(0)

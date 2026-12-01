@@ -96,7 +96,7 @@ class RailButton(QAbstractButton):
         self._theme = THEMES["drafting"]
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(64, 76)
+        self.setFixedSize(96, 88)
         self.setAttribute(Qt.WA_Hover, True)
         self.setToolTip(text)
         self._hover = False
@@ -138,20 +138,25 @@ class RailButton(QAbstractButton):
         elif self._hover:
             p.fillPath(self._cut_path(rect), QColor(t.accent_soft))
 
-        glyph_color = QColor("#161616" if checked else t.text_dim)
-        text_color = QColor("#161616" if checked else t.muted)
+        lit = checked or self._hover
+        glyph_color = QColor("#161616" if lit else t.text_dim)
+        text_color = QColor("#161616" if lit else t.muted)
 
         self._draw_icon(p, glyph_color)
 
         label_font = QFont(t.sans)
-        label_font.setPixelSize(11)
+        label_font.setPixelSize(12)
         p.setFont(label_font)
         p.setPen(text_color)
-        p.drawText(QRect(0, 42, rect.width(), 18), Qt.AlignCenter, self.text_label)
+        p.drawText(QRect(0, 52, rect.width(), 20), Qt.AlignCenter, self.text_label)
         p.end()
 
     def _draw_icon(self, p: QPainter, color: QColor) -> None:
-        cx, cy = self.width() / 2, 23
+        cx, cy = self.width() / 2, 27
+        p.save()
+        p.translate(cx, cy)
+        p.scale(1.22, 1.22)
+        p.translate(-cx, -cy)
         pen = QPen(color, 1.5)
         pen.setCapStyle(Qt.RoundCap)
         pen.setJoinStyle(Qt.RoundJoin)
@@ -181,9 +186,10 @@ class RailButton(QAbstractButton):
             p.setBrush(color)
             p.drawEllipse(QPointF(cx, cy), 2.2, 2.2)
             p.setBrush(Qt.NoBrush)
+        p.restore()
 
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(64, 76)
+        return QSize(96, 88)
 
 
 class LogoMark(QWidget):

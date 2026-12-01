@@ -18,7 +18,6 @@ from PySide6.QtGui import (
     QFontMetrics,
     QPainter,
     QPen,
-    QPolygonF,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -26,15 +25,14 @@ from ..theme import THEMES
 
 INK = QColor("#F2F2F2")
 MUTED = QColor("#8C8C8C")
-FAINT = QColor("#5A5A5A")
 SIGNAL = QColor("#FFFA00")
 DARK = QColor("#0B0B0B")
 
 
 class SplashScreen(QWidget):
-    """暗色加载页：左侧竖黄线、顶部大百分比、中央字标、细线标语。"""
+    """暗色加载页：左侧竖黄线、顶部大百分比、中央字标。"""
 
-    MIN_MS = 1000
+    LINEAR_MS = 1200
 
     def __init__(self) -> None:
         super().__init__(
@@ -49,9 +47,8 @@ class SplashScreen(QWidget):
         self._window = None
         self._fullscreen = True
         self._exit_anim = None
-        self._progress = 0.05
-        self._target = 0.05
-        self._status = "正在启动"
+        self._progress = 0.0
+        self._status = "正在准备启动"
         self._yellow = 0.0
         self._exit_elapsed = 0
         self._timer = QTimer(self)
@@ -73,8 +70,7 @@ class SplashScreen(QWidget):
             self._timer.start()
 
     def set_stage(self, progress: float, status: str) -> None:
-        """真实阶段进度：服务、索引、界面和就绪。"""
-        self._target = max(self._progress, min(1.0, progress))
+        """阶段只改状态文案；百分比由时间线性推进，避免一格一格跳。"""
         self._status = status
         self.update()
 
@@ -82,18 +78,16 @@ class SplashScreen(QWidget):
         self._window = window
         self._fullscreen = fullscreen
         self._ready = True
-        self._target = 1.0
-        self._status = "准备就绪"
         self.update()
         elapsed = self._start.elapsed() if self._start.isValid() else 0
-        QTimer.singleShot(max(0, self.MIN_MS - elapsed), self._reveal)
+        QTimer.singleShot(max(0, self.LINEAR_MS - elapsed), self._reveal)
 
     def _tick(self) -> None:
-        delta = self._target - self._progress
-        if abs(delta) < 0.002:
-            self._progress = self._target
-        else:
-            self._progress += delta * 0.10
+        elapsed = self._start.elapsed() if self._start.isValid() else 0
+        ratio = min(1.0, elapsed / self.LINEAR_MS)
+        if not self._ready:
+            ratio = min(ratio, 0.99)
+        self._progress = ratio
         self.update()
 
     def _reveal(self) -> None:
@@ -102,7 +96,7 @@ class SplashScreen(QWidget):
             self.close()
             return
         self._progress = 1.0
-        self._target = 1.0
+        self._status = "准备就绪"
         self.update()
         self.repaint()
         if self._fullscreen:
@@ -154,7 +148,6 @@ class SplashScreen(QWidget):
         self._exit_timer.stop()
         super().closeEvent(event)
 
-    # ---------- 背景 ----------
     def _draw_backdrop(self, p: QPainter, width: int, height: int) -> None:
         cx, cy = width * 0.58, height * 0.46
         base = min(width, height)
@@ -195,7 +188,6 @@ class SplashScreen(QWidget):
             )
             p.restore()
 
-    # ---------- 绘制 ----------
     def paintEvent(self, event) -> None:  # noqa: N802
         width, height = self.width(), self.height()
         theme = self._theme
@@ -207,7 +199,6 @@ class SplashScreen(QWidget):
         elapsed = self._start.elapsed() if self._start.isValid() else 0
         reveal = min(1.0, elapsed / 650.0)
 
-        # 左侧：竖黄线 + 百分比 + 状态
         progress = max(0.0, min(1.0, self._progress))
         p.fillRect(QRectF(0, 0, 3, height * progress), SIGNAL)
         percent = int(round(progress * 100))
@@ -242,18 +233,6 @@ class SplashScreen(QWidget):
             Qt.AlignLeft | Qt.AlignTop,
             self._status,
         )
-        meta_font = QFont(theme.mono)
-        meta_font.setPixelSize(9)
-        meta_font.setLetterSpacing(QFont.AbsoluteSpacing, 1.2)
-        p.setFont(meta_font)
-        p.setPen(FAINT)
-        p.drawText(
-            QRectF(36, top + number_size + 34, width * 0.22, 16),
-            Qt.AlignLeft | Qt.AlignTop,
-            "LOCAL / OFFLINE",
-        )
-
-        # 中央字标
         p.save()
         p.setOpacity(reveal)
         brand_size = max(72, min(120, int(height * 0.105)))
@@ -280,34 +259,6 @@ class SplashScreen(QWidget):
             "个人资料库",
         )
 
-        # 细线 + 黄色三角 + 标语
-        line_y = height * 0.44
-        line_left = width * 0.50
-        line_right = width * 0.95
-        p.setPen(QPen(QColor(180, 180, 180, 110), 1))
-        p.drawLine(QPointF(line_left, line_y), QPointF(line_right, line_y))
-        p.setPen(Qt.NoPen)
-        p.setBrush(SIGNAL)
-        marker_x = width * 0.62
-        p.drawPolygon(
-            QPolygonF(
-                [
-                    QPointF(marker_x, line_y - 3),
-                    QPointF(marker_x + 9, line_y - 3),
-                    QPointF(marker_x + 4.5, line_y + 4),
-                ]
-            )
-        )
-        tagline_font = QFont(theme.mono)
-        tagline_font.setPixelSize(12)
-        tagline_font.setLetterSpacing(QFont.AbsoluteSpacing, 2.2)
-        p.setFont(tagline_font)
-        p.setPen(QColor("#E8E8E8"))
-        p.drawText(
-            QRectF(line_left, line_y + 18, line_right - line_left, 22),
-            Qt.AlignCenter,
-            "LOCAL ARCHIVE / INTO THE INDEX",
-        )
         p.restore()
         if self._yellow > 0.0:
             p.fillRect(
