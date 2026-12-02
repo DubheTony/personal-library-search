@@ -52,6 +52,18 @@ class SampleCorpusTests(unittest.TestCase):
             any(node.doc_id == 0 and node.hop == 0 for node in recommendation.graph.nodes)
         )
 
+    def test_stopwords_are_filtered_only_for_analysis(self) -> None:
+        service = LibraryService(SAMPLE_ROOT)
+        service.load()
+
+        # 全文检索保留“可能”这类词，保证原句仍然能搜到。
+        self.assertTrue(service.search("可能"))
+
+        report = service.analyze_frequency(folder_path="", k=1000)
+        words = {entry.word for entry in report.quick_sorted}
+        self.assertNotIn("可能", words)
+        self.assertNotIn("会", words)
+
 
 if __name__ == "__main__":
     unittest.main()

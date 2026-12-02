@@ -12,6 +12,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from library_app.mock_service import MockLibraryService
+from library_app.profile import ProfileStore, default_profile_path
 from library_app.theme import register_fonts
 from library_app.ui.main_window import MainWindow
 from library_app.ui.splash import SplashScreen
@@ -46,7 +47,9 @@ def main() -> int:
     register_fonts()
 
     sample_root = Path(__file__).resolve().parent / "样例资料库"
-    splash = SplashScreen()
+    profile = ProfileStore(default_profile_path()).load()
+    app.setApplicationName(profile.name)
+    splash = SplashScreen(profile)
     splash.showFullScreen()
 
     def boot() -> None:
@@ -56,7 +59,7 @@ def main() -> int:
             service, demo = _build_service(sample_root)
             splash.set_stage(0.55, "正在整理索引")
             app.processEvents()
-            window = MainWindow(service)
+            window = MainWindow(service, profile=profile)
             splash.set_stage(0.88, "正在准备界面")
             app.processEvents()
         except Exception as exc:  # 真实 LibraryLoadError 或其他启动问题
@@ -65,7 +68,7 @@ def main() -> int:
             app.exit(1)
             return
         if demo:
-            window.setWindowTitle("ATLAS · 个人资料库（演示数据）")
+            window.setWindowTitle(f"{profile.name} · 个人资料库（演示数据）")
         splash.finish(window)
 
     QTimer.singleShot(splash.LINEAR_MS + 100, boot)

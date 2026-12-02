@@ -523,6 +523,153 @@ QPushButton#FreqSegment:checked {
 }
 QProgressBar#BarHot { border: 1px solid #161616; }
 QProgressBar#BarHot::chunk { background: $signal; }
+
+/* 目录概览：更大的元信息、明显的高亮垫线、统计格 */
+QLabel#PreviewTitle { font-size: 24px; }
+QLabel#PreviewPath {
+    font-size: 13px;
+    color: $text_dim;
+    padding: 0 0 3px 0;
+    border: none;
+    background: transparent;
+}
+QLabel#PreviewMeta {
+    font-size: 13px;
+    color: $text_dim;
+    padding: 0 0 3px 0;
+    border: none;
+    background: transparent;
+}
+QFrame#DashCell {
+    background: $panel_alt;
+    border: 1px solid $line_soft;
+    border-left: 2px solid $signal;
+    border-radius: $radius;
+}
+QLabel#DashValue { font-family: "$mono"; font-size: 17px; color: $text; }
+QLabel#DashLabel { font-family: "$mono"; font-size: 9px; color: $muted; }
+QPushButton#BigPrimary {
+    background: $accent;
+    color: $on_accent;
+    border: 1px solid $accent;
+    border-radius: $radius;
+    font-family: "$mono";
+    font-size: 12px;
+    padding: 0 18px;
+}
+QPushButton#BigPrimary:hover { background: $signal; color: #161616; border-color: $signal; }
+QPushButton#BigGhost {
+    background: transparent;
+    color: $text;
+    border: 1px solid $line;
+    border-radius: $radius;
+    font-family: "$mono";
+    font-size: 12px;
+    padding: 0 16px;
+}
+QPushButton#BigGhost:hover { background: $signal; color: #161616; border-color: $signal; }
+
+/* 左上角资料卡 */
+QWidget#ProfileChip { background: transparent; border: 1px solid transparent; border-radius: $radius; }
+QWidget#ProfileChip:hover { background: $card_hover; border-color: $line; }
+QLabel#ProfileHint { font-family: "$mono"; font-size: 12px; color: $accent; }
+QDialog#ProfileDialog { background: $panel; }
+QLineEdit#ProfileName {
+    background: $card;
+    border: 1px solid $line;
+    border-radius: $radius;
+    color: $text;
+    font-size: 14px;
+    padding: 7px 9px;
+}
+QLineEdit#ProfileName:focus { border-color: $accent; }
+QLabel#ProfileCounter { font-family: "$mono"; font-size: 10px; color: $muted; }
+QLabel#ProfileError { font-size: 11px; color: $text; }
+
+/* 推荐卡：标题 + 正文摘要 + 右侧标签 */
+QFrame#RecCard {
+    background: $card;
+    border: 1px solid $line_soft;
+    border-left: 3px solid transparent;
+    border-radius: $radius;
+    margin: 1px 0;
+}
+QFrame#RecCard[hovered="true"] { background: $card_hover; border-color: $line; }
+QFrame#RecCard[active="true"] {
+    background: $card_hover;
+    border-color: $accent;
+    border-left: 3px solid $signal;
+}
+QLabel#RecTitle { font-family: "$serif"; font-size: 15px; font-weight: 600; color: $text; }
+QLabel#RecSnippet { font-size: 12px; color: $text_dim; }
+QLabel#RecTag {
+    font-family: "$mono";
+    font-size: 9px;
+    color: $text_dim;
+    border: 1px solid $line;
+    border-radius: $radius;
+    padding: 1px 5px;
+}
+QLabel#RecTagHot {
+    font-family: "$mono";
+    font-size: 9px;
+    color: #161616;
+    background: $signal;
+    border: 1px solid #161616;
+    border-radius: $radius;
+    padding: 1px 5px;
+}
+QPushButton#CardOpen {
+    background: transparent;
+    border: none;
+    color: $accent;
+    font-family: "$mono";
+    font-size: 10px;
+    padding: 2px 0;
+}
+QPushButton#CardOpen:hover { color: $signal; }
+
+/* 推荐右侧线索：和目录概览同一套块面 */
+QLabel#InsightCenter { font-family: "$mono"; font-size: 10px; color: $muted; }
+QFrame#InsightBlock {
+    background: $panel_alt;
+    border: 1px solid $line_soft;
+    border-radius: $radius;
+}
+QLabel#InsightTitle { font-family: "$serif"; font-size: 16px; font-weight: 600; color: $text; }
+QLabel#InsightPath { font-family: "$mono"; font-size: 10px; color: $faint; }
+QLabel#InsightMeta { font-family: "$mono"; font-size: 10px; color: $muted; }
+QLabel#InsetChip {
+    font-family: "$mono";
+    font-size: 9px;
+    color: $text_dim;
+    border: 1px solid $line;
+    border-radius: $radius;
+    padding: 1px 5px;
+}
+QPushButton#InsightAction {
+    background: $accent;
+    color: $on_accent;
+    border: 1px solid $accent;
+    border-radius: $radius;
+    font-family: "$mono";
+    font-size: 11px;
+    padding: 6px 12px;
+}
+QPushButton#InsightAction:hover { background: $signal; color: #161616; border-color: $signal; }
+QFrame#InsightStat {
+    background: $card;
+    border: 1px solid $line_soft;
+    border-left: 2px solid $signal;
+    border-radius: $radius;
+}
+QLabel#InsightStatValue { font-family: "$mono"; font-size: 15px; color: $text; }
+QLabel#InsightStatLabel { font-family: "$mono"; font-size: 9px; color: $muted; }
+QFrame#WhyBox { background: $card; border: 1px solid $line_soft; border-radius: $radius; }
+QLabel#WhyText { font-size: 11px; color: $text_dim; }
+QLabel#WhyMeta { font-family: "$mono"; font-size: 10px; color: $muted; }
+QLabel#WhyReason { font-size: 11px; color: $text_dim; }
+QLabel#InsightSnippet { font-size: 12px; color: $text_dim; }
     """
 )
 

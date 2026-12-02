@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QDialog,
     QMainWindow,
     QPushButton,
     QSizePolicy,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..profile import Profile, ProfileStore, default_profile_path
 from ..models import (
     DocumentView as DocumentModel,
     FrequencyReport,
@@ -41,8 +43,9 @@ from .views import (
 )
 from .animated import FadeStack
 from .cut_corner import CutCornerFilter
+from .profile_dialog import ProfileDialog
 from .widgets import (
-    LogoMark,
+    ProfileButton,
     RailButton,
     ThemeSwitcher,
     Toast,
@@ -64,12 +67,22 @@ RAIL_ITEMS = [
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, service, usage_store: UsageStore | None = None) -> None:
+    def __init__(
+        self,
+        service,
+        usage_store: UsageStore | None = None,
+        profile: Profile | None = None,
+    ) -> None:
         super().__init__()
         register_fonts()
         self.service = service
         self.is_demo = bool(getattr(service, "is_demo", False))
         self.usage = usage_store or UsageStore(default_usage_path())
+        self.profile_store = ProfileStore(default_profile_path())
+        self.profile = profile or self.profile_store.load()
+        app = QApplication.instance()
+        if app is not None:
+            app.setApplicationName(self.profile.name)
         self.summary: LoadSummary = service.load()
         self.tree_root: TreeItem = service.get_tree()
         self.all_docs: list[DocumentModel] = service.list_folder("")
@@ -102,7 +115,7 @@ class MainWindow(QMainWindow):
         self._search_return_view = None
         self._doc_return_view = None
 
-        self.setWindowTitle("ATLAS · 个人资料库")
+        self.setWindowTitle(self._window_title())
         self.setMinimumSize(1180, 680)
         screen = QApplication.primaryScreen()
         if screen is not None:
@@ -189,27 +202,19 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(20, 0, 20, 0)
         lay.setSpacing(14)
 
-        self.logo = LogoMark()
-        lay.addWidget(self.logo)
+        self.profile_button = ProfileButton(self.profile, self.theme)
+        self.profile_button.clicked.connect(self.edit_profile)
+        # 兼容旧探针/测试的访问点。
+        self.logo = self.profile_button
+        lay.addWidget(self.profile_button)
 
-        brand = QWidget()
-        brand_lay = QHBoxLayout(brand)
-        brand_lay.setContentsMargins(0, 0, 0, 0)
-        brand_lay.setSpacing(8)
-        en = QLabel("ATLAS")
-        en.setObjectName("BrandTitle")
-        cn = QLabel("个人资料库")
-        cn.setObjectName("BrandCn")
         self.demo_badge = QLabel("演示数据")
         self.demo_badge.setObjectName("DemoBadge")
         self.demo_badge.setToolTip("当前没有样例资料库，显示的是内置演示数据")
         self.demo_badge.setFixedHeight(22)
         self.demo_badge.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.demo_badge.setVisible(getattr(self.service, "is_demo", False))
-        brand_lay.addWidget(en)
-        brand_lay.addWidget(cn)
-        brand_lay.addWidget(self.demo_badge, 0, Qt.AlignVCenter)
-        lay.addWidget(brand)
+        lay.addWidget(self.demo_badge, 0, Qt.AlignVCenter)
 
         search = QFrame()
         search.setObjectName("TopSearch")
@@ -247,6 +252,29 @@ class MainWindow(QMainWindow):
         self.theme_switcher.theme_selected.connect(self._apply_theme)
         lay.addWidget(self.theme_switcher)
         return bar
+
+    def _window_title(self) -> str:
+        suffix = "（演示数据）" if self.is_demo else ""
+        return f"{self.profile.name} · 个人资料库{suffix}"
+
+    def apply_profile(self, profile: Profile) -> None:
+        self.profile = profile
+        self.profile_button.set_profile(profile)
+        self.setWindowTitle(self._window_title())
+        app = QApplication.instance()
+        if app is not None:
+            app.setApplicationName(profile.name)
+
+    def edit_profile(self) -> None:
+        dialog = ProfileDialog(self.profile, self.theme, self)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        profile = dialog.result_profile
+        if not self.profile_store.save(profile):
+            self.toast.show_message("资料卡保存失败，请检查项目目录权限")
+            return
+        self.apply_profile(profile)
+        self.toast.show_message(f"资料卡已更新 · {profile.name}")
 
     def _build_rail(self) -> QFrame:
         rail = QFrame()
@@ -461,6 +489,8 @@ class MainWindow(QMainWindow):
         if current is not self.document_view:
             self._doc_return_view = current
         self.doc_id = doc_id
+        # 用户约定：最后打开的文章自动成为推荐中心。
+        self.center_id = doc_id
         self.doc_open = True
         if highlight_terms is not None:
             self.highlight_terms = highlight_terms
@@ -486,6 +516,8 @@ class MainWindow(QMainWindow):
         self.doc_open = False
         if target is self.directory_view:
             self.directory_view.follow_last_opened()
+        elif target is self.recommend_view:
+            self._refresh_recommend()
         self._check_rail_for_view(target)
         self._update_status()
 
@@ -507,7 +539,7 @@ class MainWindow(QMainWindow):
         self.workspace.setCurrentWidget(self.recommend_view)
         self._update_status()
         title = self.docs_by_id[self.doc_id].title
-        self.toast.show_message(f"推荐起点已改为《{title}》，列表和关系图已重算")
+        self.toast.show_message(f"推荐中心已设为《{title}》，列表和关系图已重算")
 
     def set_start_for_doc(self, doc_id: int) -> None:
         if doc_id not in self.docs_by_id:
@@ -521,7 +553,7 @@ class MainWindow(QMainWindow):
         self.workspace.setCurrentWidget(self.recommend_view)
         self._update_status()
         title = self.docs_by_id[doc_id].title
-        self.toast.show_message(f"推荐起点已改为《{title}》，列表和关系图已重算")
+        self.toast.show_message(f"推荐中心已设为《{title}》，列表和关系图已重算")
 
     def open_freq_for_doc(self) -> None:
         if self.doc_id is None:

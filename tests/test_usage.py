@@ -40,6 +40,21 @@ class UsageStoreTests(unittest.TestCase):
             self.assertEqual(reloaded.top(), [])
             self.assertIsNone(reloaded.last_opened())
 
+    def test_malformed_entries_are_ignored_and_clear_stays_safe(self) -> None:
+        with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as temp:
+            path = Path(temp) / "usage.json"
+            path.write_text(
+                '{"version": 1, "documents": {"bad.txt": "oops", '
+                '"good.txt": {"count": "2", "last_opened": 123}}}',
+                encoding="utf-8",
+            )
+            store = UsageStore(path)
+            self.assertEqual(store.stats("bad.txt"), (0, None))
+            self.assertEqual(store.stats("good.txt"), (2, None))
+            self.assertEqual(store.top(), [("good.txt", 2, None)])
+            store.clear()
+            self.assertEqual(store.summary(), (0, 0, None))
+
     def test_recent_and_summary(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as temp:
             path = Path(temp) / "usage.json"

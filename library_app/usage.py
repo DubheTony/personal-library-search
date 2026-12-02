@@ -27,7 +27,25 @@ class UsageStore:
             self._documents = {}
             return
         documents = payload.get("documents") if isinstance(payload, dict) else None
-        self._documents = documents if isinstance(documents, dict) else {}
+        if not isinstance(documents, dict):
+            self._documents = {}
+            return
+        # 旧版本或手工改坏的文件里，值可能不是对象；这里先清洗，
+        # 避免“清除记录”在读取统计时因为 entry.get 崩溃。
+        cleaned: dict[str, dict] = {}
+        for relative_path, entry in documents.items():
+            if not isinstance(relative_path, str) or not isinstance(entry, dict):
+                continue
+            try:
+                count = int(entry.get("count", 0))
+            except (TypeError, ValueError):
+                count = 0
+            last = entry.get("last_opened")
+            cleaned[relative_path] = {
+                "count": max(0, count),
+                "last_opened": last if isinstance(last, str) else None,
+            }
+        self._documents = cleaned
 
     def _save(self) -> None:
         payload = {"version": 1, "documents": self._documents}
@@ -45,7 +63,9 @@ class UsageStore:
     def record_open(self, relative_path: str) -> None:
         if not relative_path:
             return
-        entry = self._documents.get(relative_path) or {}
+        entry = self._documents.get(relative_path)
+        if not isinstance(entry, dict):
+            entry = {}
         try:
             count = int(entry.get("count", 0))
         except (TypeError, ValueError):
@@ -57,9 +77,11 @@ class UsageStore:
         self._save()
 
     def stats(self, relative_path: str) -> tuple[int, str | None]:
-        entry = self._documents.get(relative_path) or {}
+        entry = self._documents.get(relative_path)
+        if not isinstance(entry, dict):
+            return 0, None
         try:
-            count = int(entry.get("count", 0))
+            count = max(0, int(entry.get("count", 0)))
         except (TypeError, ValueError):
             count = 0
         last = entry.get("last_opened")

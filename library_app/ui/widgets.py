@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QWidget
+from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from ..profile import Profile, paint_avatar
 from ..theme import THEME_ORDER, THEMES, Theme
 
 
@@ -215,6 +216,89 @@ class LogoMark(QWidget):
         p.drawText(self.rect(), Qt.AlignCenter, "AT")
         p.fillRect(QRect(self.width() - 7, self.height() - 7, 7, 7), QColor(t.signal))
         p.end()
+
+
+class AvatarMark(QWidget):
+    """用代码绘制的预设头像，不读取任何图片。"""
+
+    def __init__(self, profile: Profile, theme: Theme | None = None, size: int = 34, parent=None) -> None:
+        super().__init__(parent)
+        self._profile = profile
+        self._theme = theme or THEMES["drafting"]
+        self.setFixedSize(size, size)
+
+    def set_profile(self, profile: Profile) -> None:
+        self._profile = profile
+        self.update()
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        p = QPainter(self)
+        paint_avatar(p, QRectF(self.rect()), self._profile.avatar, self._theme)
+        p.end()
+
+
+class ProfileButton(QWidget):
+    """左上角资料卡：头像 + 名字；点击打开资料设置。"""
+
+    clicked = Signal()
+
+    def __init__(self, profile: Profile, theme: Theme, parent=None) -> None:
+        super().__init__(parent)
+        self._theme = theme
+        self._profile = profile
+        self.setObjectName("ProfileChip")
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setToolTip("点击更换头像和名字")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(5, 3, 8, 3)
+        lay.setSpacing(8)
+        self.avatar = AvatarMark(profile, theme, 34)
+        text = QVBoxLayout()
+        text.setContentsMargins(0, 0, 0, 0)
+        text.setSpacing(0)
+        self.name_label = QLabel(profile.name)
+        self.name_label.setObjectName("BrandTitle")
+        self.sub_label = QLabel("个人资料库")
+        self.sub_label.setObjectName("BrandCn")
+        text.addWidget(self.name_label)
+        text.addWidget(self.sub_label)
+        self.hint = QLabel("✎")
+        self.hint.setObjectName("ProfileHint")
+        self.hint.setToolTip("点击更换头像和名字")
+        lay.addWidget(self.avatar)
+        lay.addLayout(text)
+        lay.addWidget(self.hint, 0, Qt.AlignTop)
+        for child in (self.avatar, self.name_label, self.sub_label, self.hint):
+            child.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+    def set_profile(self, profile: Profile) -> None:
+        self._profile = profile
+        self.avatar.set_profile(profile)
+        self.name_label.setText(profile.name)
+        self.setToolTip(f"{profile.name} · 点击更换头像和名字")
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        self.avatar.set_theme(theme)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton:
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
 
 class ZoomControl(QFrame):

@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from ..profile import Profile, ProfileStore, default_profile_path, paint_avatar
 from ..theme import THEMES
 
 INK = QColor("#F2F2F2")
@@ -34,13 +35,15 @@ class SplashScreen(QWidget):
 
     LINEAR_MS = 1200
 
-    def __init__(self) -> None:
+    def __init__(self, profile: Profile | None = None) -> None:
         super().__init__(
             None,
             Qt.SplashScreen | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint,
         )
-        self.setWindowTitle("ATLAS")
+        self._profile = profile or ProfileStore(default_profile_path()).load()
+        self.setWindowTitle(self._profile.name)
         self._theme = THEMES["drafting"]
+        self._avatar_theme = THEMES["observatory"]
         self._ready = False
         self._started = False
         self._start = QElapsedTimer()
@@ -235,18 +238,35 @@ class SplashScreen(QWidget):
         )
         p.save()
         p.setOpacity(reveal)
-        brand_size = max(72, min(120, int(height * 0.105)))
-        brand_font = QFont(theme.mono)
+        name = self._profile.name
+        has_cjk = any("一" <= character <= "鿿" for character in name)
+        brand_size = max(58, min(106, int(height * 0.095)))
+        available = width * 0.54
+        brand_font = QFont(theme.serif if has_cjk else theme.mono)
         brand_font.setPixelSize(brand_size)
         brand_font.setBold(True)
+        text_width = QFontMetrics(brand_font).horizontalAdvance(name)
+        if text_width > available:
+            brand_size = max(34, int(brand_size * available / max(1, text_width)))
+            brand_font.setPixelSize(brand_size)
         p.setFont(brand_font)
         p.setPen(INK)
-        logo_y = height * 0.205
+        logo_y = height * 0.235
         logo_center = width * 0.67
+        avatar_size = max(48, min(68, int(height * 0.065)))
+        avatar_rect = QRectF(
+            logo_center - avatar_size / 2,
+            logo_y - avatar_size - 18,
+            avatar_size,
+            avatar_size,
+        )
+        paint_avatar(p, avatar_rect, self._profile.avatar, self._avatar_theme)
+        p.setFont(brand_font)
+        p.setPen(INK)
         p.drawText(
             QRectF(logo_center - width * 0.30, logo_y, width * 0.60, brand_size * 1.22),
             Qt.AlignCenter,
-            "ATLAS",
+            name,
         )
         cn_font = QFont(theme.serif)
         cn_font.setPixelSize(max(18, int(height * 0.023)))
