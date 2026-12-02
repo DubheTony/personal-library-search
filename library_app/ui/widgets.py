@@ -268,13 +268,9 @@ class ProfileButton(QWidget):
         self.sub_label.setObjectName("BrandCn")
         text.addWidget(self.name_label)
         text.addWidget(self.sub_label)
-        self.hint = QLabel("✎")
-        self.hint.setObjectName("ProfileHint")
-        self.hint.setToolTip("点击更换头像和名字")
         lay.addWidget(self.avatar)
         lay.addLayout(text)
-        lay.addWidget(self.hint, 0, Qt.AlignTop)
-        for child in (self.avatar, self.name_label, self.sub_label, self.hint):
+        for child in (self.avatar, self.name_label, self.sub_label):
             child.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
     def set_profile(self, profile: Profile) -> None:

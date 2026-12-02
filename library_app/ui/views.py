@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -475,7 +474,7 @@ class DirectoryView(QWidget):
         self.open_btn.setCursor(Qt.PointingHandCursor)
         self.open_btn.setFixedHeight(38)
         self.open_btn.setMinimumWidth(128)
-        self.start_btn = QPushButton("设为起点")
+        self.start_btn = QPushButton("设为推荐起点")
         self.start_btn.setObjectName("BigGhost")
         self.start_btn.setCursor(Qt.PointingHandCursor)
         self.start_btn.setFixedHeight(38)
@@ -834,21 +833,17 @@ class DirectoryView(QWidget):
         return sum(1 for child in node.children if child.kind == "folder")
 
     def _clear_usage(self) -> None:
+        # 直接清除，不弹系统确认框：不同 Windows/Qt 环境下模态框行为不一致，
+        # 这也是“别人电脑上点清除记录报错”的来源。
         if not self.c.usage.top(1):
-            return
-        answer = QMessageBox.question(
-            self,
-            "清除打开记录",
-            "清除本机打开记录？上次访问、阅读足迹和继续上次会清空。",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        )
-        if answer != QMessageBox.Yes:
             return
         self.c.usage.clear()
         self._preview_doc_id = None
         self._preview_is_continue = False
         self.refresh()
+        toast = getattr(self.c, "toast", None)
+        if toast is not None:
+            toast.show_message("已清除打开记录")
 
     @staticmethod
     def _format_relative(last: str | None) -> str:
@@ -1106,13 +1101,17 @@ class SearchView(QWidget):
 
 
 class HeapView(QWidget):
-    """Top-K 最小堆的最终结构，数据来自本次词频报告。"""
+    """Top-K 最小堆：先浮现，再按层序遍历一次。"""
+
+    REVEAL_MS = 1100
+    VISIT_MS = 110
+    EDGE_MS = 500
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._items: list[WordCount] = []
         self._theme: Optional[Theme] = None
-        self._elapsed = 1100
+        self._elapsed = self._total_ms()
         self._pending = False
         self._timer = QTimer(self)
         self._timer.setInterval(16)
@@ -1120,10 +1119,13 @@ class HeapView(QWidget):
         self.setMinimumHeight(250)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
+    def _total_ms(self) -> int:
+        return self.REVEAL_MS + max(0, len(self._items)) * self.VISIT_MS
+
     def set_items(self, items: list[WordCount]) -> None:
         self._items = list(items)
         self._timer.stop()
-        self._elapsed = 1100
+        self._elapsed = self._total_ms()
         self._pending = True
         self.updateGeometry()
         self.update()
@@ -1145,9 +1147,10 @@ class HeapView(QWidget):
         self.maybe_animate()
 
     def _tick(self) -> None:
+        total = self._total_ms()
         self._elapsed += 16
-        if self._elapsed >= 1100:
-            self._elapsed = 1100
+        if self._elapsed >= total:
+            self._elapsed = total
             self._timer.stop()
         self.update()
 
@@ -1183,8 +1186,8 @@ class HeapView(QWidget):
 
         place(0, 0, 8.0, self.width() - 8.0)
         max_depth = max(depth for _, depth in positions.values())
-        box_h = 42.0
-        gap = max(58.0, min(86.0, (self.height() - box_h - 36) / max(1, max_depth)))
+        box_h = 46.0
+        gap = max(58.0, min(88.0, (self.height() - box_h - 36) / max(1, max_depth)))
         content_h = max_depth * gap + box_h
         top = max(18.0, (self.height() - content_h) / 2.0)
         levels: dict[int, list[float]] = {}
@@ -1198,15 +1201,21 @@ class HeapView(QWidget):
             ),
             default=90.0,
         )
-        box_w = max(54.0, min(86.0, min_gap - 12.0))
+        box_w = max(58.0, min(96.0, min_gap - 14.0))
 
         points = {
             index: (x, top + depth * gap) for index, (x, depth) in positions.items()
         }
+        active = -1
+        if self.REVEAL_MS <= self._elapsed < self._total_ms():
+            active = int((self._elapsed - self.REVEAL_MS) / self.VISIT_MS)
+            if active >= count:
+                active = -1
+
         def reveal_for(index: int) -> float:
-            if self._elapsed >= 1100:
+            if self._elapsed >= self.REVEAL_MS:
                 return 1.0
-            local = (self._elapsed - index * 55) / 500.0
+            local = (self._elapsed - index * 55) / self.EDGE_MS
             if local <= 0:
                 return 0.0
             return 1.0 - (1.0 - min(1.0, local)) ** 4
@@ -1225,7 +1234,7 @@ class HeapView(QWidget):
         p.setOpacity(1.0)
 
         word_font = QFont(theme.mono)
-        word_font.setPixelSize(12 if box_w >= 68 else 11)
+        word_font.setPixelSize(14 if box_w >= 72 else 13)
         word_font.setBold(True)
         count_font = QFont(theme.mono)
         count_font.setPixelSize(9)
@@ -1234,13 +1243,22 @@ class HeapView(QWidget):
             if local <= 0:
                 continue
             p.save()
-            p.setOpacity(local)
+            p.setOpacity(local * (0.62 if active >= 0 and index != active else 1.0))
             x, y = points[index]
             box = QRectF(x - box_w / 2, y, box_w, box_h)
             root = index == 0
             p.setBrush(QColor(theme.signal if root else theme.panel_alt))
             p.setPen(QPen(QColor(theme.accent if root else theme.line), 1.6 if root else 1.2))
             p.drawRoundedRect(box, theme.radius + 2, theme.radius + 2)
+            if index == active:
+                # 遍历到的节点加一圈酸黄外框；其余节点轻微变暗。
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(theme.signal), 3.2))
+                p.drawRoundedRect(
+                    box.adjusted(-2, -2, 2, 2),
+                    theme.radius + 4,
+                    theme.radius + 4,
+                )
             if not root:
                 p.fillRect(
                     QRectF(box.left() + 1, box.top() + 4, 3, box_h - 8),
@@ -1248,24 +1266,21 @@ class HeapView(QWidget):
                 )
             p.setFont(word_font)
             label = QFontMetrics(word_font).elidedText(
-                word, Qt.ElideRight, int(box_w - 14)
+                word, Qt.ElideRight, int(box_w - 8)
             )
             p.setPen(QColor("#161616" if root else theme.text))
             p.drawText(
-                int(box.left() + 7),
-                int(box.top()),
-                int(box_w - 14),
-                int(box_h - 12),
-                Qt.AlignLeft | Qt.AlignVCenter,
+                QRectF(box.left() + 3, box.top() + 1, box_w - 6, box_h - 13),
+                Qt.AlignCenter,
                 label,
             )
             p.setFont(count_font)
             p.setPen(QColor("#161616" if root else theme.muted))
             p.drawText(
-                int(box.left() + 7),
-                int(box.top() + box_h - 12),
-                int(box_w - 14),
-                10,
+                int(box.left() + 3),
+                int(box.top() + box_h - 13),
+                int(box_w - 6),
+                11,
                 Qt.AlignRight | Qt.AlignVCenter,
                 str(c),
             )
@@ -1673,8 +1688,8 @@ class SortAnimWidget(QWidget):
             height = max(8.0, chart_h * value / max_value)
             rect = QRectF(x, baseline - height, bar_w, height)
             if done:
-                border = QColor(theme.accent)
-                pen_width = 1.3
+                border = QColor("#000000")
+                pen_width = 1.8
             elif index in active:
                 border = QColor("#161616")
                 pen_width = 2.4
@@ -1690,6 +1705,17 @@ class SortAnimWidget(QWidget):
                 p.setBrush(QColor(theme.signal))
             p.setPen(QPen(border, pen_width))
             p.drawRoundedRect(rect, theme.radius + 2, theme.radius + 2)
+            if done:
+                # 最终静止状态：黑色外框包住柱体，中心一道对比色竖线。
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(theme.on_accent), 2.0))
+                center_x = rect.center().x()
+                p.drawLine(
+                    int(center_x),
+                    int(rect.top() + 4),
+                    int(center_x),
+                    int(rect.bottom() - 4),
+                )
             p.setFont(mono)
             p.setPen(QColor(theme.text_dim))
             p.drawText(
@@ -2133,8 +2159,11 @@ class RecommendView(QWidget):
         self.right_title = QLabel("阅读线索")
         self.right_title.setObjectName("SectionTitle")
         self.graph_toggle = QPushButton("查看关系图")
-        self.graph_toggle.setObjectName("LinkButton")
+        self.graph_toggle.setObjectName("GraphToggle")
         self.graph_toggle.setCursor(Qt.PointingHandCursor)
+        self.graph_toggle.setFixedHeight(28)
+        self.graph_toggle.setMinimumWidth(96)
+        self.graph_toggle.setToolTip("展开两跳关系图")
         self.graph_toggle.clicked.connect(self._toggle_graph)
         right_head.addWidget(self.right_title)
         right_head.addStretch(1)

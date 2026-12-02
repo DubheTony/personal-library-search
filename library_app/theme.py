@@ -572,7 +572,6 @@ QPushButton#BigGhost:hover { background: $signal; color: #161616; border-color: 
 /* 左上角资料卡 */
 QWidget#ProfileChip { background: transparent; border: 1px solid transparent; border-radius: $radius; }
 QWidget#ProfileChip:hover { background: $card_hover; border-color: $line; }
-QLabel#ProfileHint { font-family: "$mono"; font-size: 12px; color: $accent; }
 QDialog#ProfileDialog { background: $panel; }
 QLineEdit#ProfileName {
     background: $card;
@@ -630,6 +629,20 @@ QPushButton#CardOpen {
 QPushButton#CardOpen:hover { color: $signal; }
 
 /* 推荐右侧线索：和目录概览同一套块面 */
+QPushButton#GraphToggle {
+    background: $card;
+    border: 1px solid $line;
+    border-radius: $radius;
+    color: $text_dim;
+    font-family: "$mono";
+    font-size: 10px;
+    padding: 3px 10px;
+}
+QPushButton#GraphToggle:hover {
+    background: $signal;
+    border-color: #161616;
+    color: #161616;
+}
 QLabel#InsightCenter { font-family: "$mono"; font-size: 10px; color: $muted; }
 QFrame#InsightBlock {
     background: $panel_alt;
