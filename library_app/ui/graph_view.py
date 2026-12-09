@@ -10,7 +10,9 @@ from PySide6.QtCore import Property, QPointF, QRectF, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
+# 从上一级包的 models 模块导入关系图结果类型。
 from ..models import GraphView
+# 从上一级包的 theme 模块导入主题类型。
 from ..theme import Theme
 
 
@@ -232,7 +234,7 @@ class GraphViewWidget(QWidget):
         p.drawEllipse(center, r1, r1)
         p.drawEllipse(center, r2, r2)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _convex_hull(points: list[QPointF]) -> list[QPointF]:
         unique = sorted({(round(point.x(), 3), round(point.y(), 3)) for point in points})
         if len(unique) < 3:
@@ -254,7 +256,7 @@ class GraphViewWidget(QWidget):
         hull = lower[:-1] + upper[:-1]
         return [QPointF(x, y) for x, y in hull]
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _smooth_closed(points: list[QPointF]) -> QPainterPath:
         path = QPainterPath()
         count = len(points)
@@ -369,13 +371,13 @@ class GraphViewWidget(QWidget):
             pb = self._trim(b, a, self._node_radius + 5)
             p.drawLine(pa, pb)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _trim(a: QPointF, b: QPointF, pad: float) -> QPointF:
         dx, dy = b.x() - a.x(), b.y() - a.y()
         length = math.hypot(dx, dy) or 1.0
         return QPointF(a.x() + dx / length * pad, a.y() + dy / length * pad)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _arrow(p: QPainter, tail: QPointF, tip: QPointF, color: QColor) -> None:
         dx, dy = tip.x() - tail.x(), tip.y() - tail.y()
         length = math.hypot(dx, dy) or 1.0

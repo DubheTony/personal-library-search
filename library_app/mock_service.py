@@ -13,7 +13,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
+# 从当前包的 mock_data 模块导入内置演示资料及异常数据。
 from .mock_data import MOCK_DOCS, MOCK_ISSUES
+# 从当前包的 models 模块导入本文件用到的文档和结果类型。
 from .models import (
     AssocPath,
     Document,
@@ -43,7 +45,7 @@ PRESET_WEIGHTS = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # 按字段生成构造方法，记录带截断数量的演示关系图；字段不能重新赋值。
 class GraphViewEx(GraphView):
     """在契约字段之外附带截去数量，仅用于界面提示。
 
@@ -224,7 +226,7 @@ class MockLibraryService:
             )
         return results
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _phrase_hits(
         text: str, field: str, query_tokens: list[str], phrase: str
     ) -> list[SearchHit]:
@@ -241,7 +243,7 @@ class MockLibraryService:
                 hits.append(SearchHit(word=phrase, field=field, span=Span(start, end)))
         return hits
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _snippet(doc: Document, hits: list[SearchHit]) -> tuple[str, list[Span]]:
         body_hits = [hit for hit in hits if hit.field == "body"]
         snippet = doc.title
@@ -347,7 +349,7 @@ class MockLibraryService:
     def _sorted_docs(self) -> list[Document]:
         return [self._docs[i] for i in sorted(self._docs)]
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _view(doc: Document) -> DocumentView:
         return DocumentView(
             doc_id=doc.doc_id,
@@ -476,7 +478,7 @@ class MockLibraryService:
             return "推荐关系"
         return "关联"
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _empty_assoc_path() -> AssocPath:
         return AssocPath(nodes=[], segments=[], total_cost=0.0, hops=0)
 

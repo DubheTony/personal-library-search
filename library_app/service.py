@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+# 从当前包的 frequency 模块导入词频分析器。
 from .frequency import FrequencyAnalyzer
+# 从当前包的 models 模块导入本文件用到的文档和结果类型。
 from .models import (
     DocumentView,
     FrequencyReport,
@@ -14,9 +16,13 @@ from .models import (
     SearchResult,
     TreeItem,
 )
+# 从当前包的 recommendation 模块导入推荐计算引擎。
 from .recommendation import RecommendationEngine
+# 从当前包的 repository 模块导入文档与目录树的管理类。
 from .repository import LibraryRepository
+# 从当前包的 search 模块导入查询引擎。
 from .search import SearchEngine
+# 从当前包的 tokenizer 模块导入分词器。
 from .tokenizer import Tokenizer
 
 
@@ -25,6 +31,8 @@ class LibraryLoadError(Exception):
 
 
 class LibraryService:
+    """界面调用的后端入口；对外只传文档编号、路径和结果对象。"""
+
     def __init__(self, sample_root: Path) -> None:
         self.sample_root = Path(sample_root)
         self._loaded = False
@@ -36,6 +44,7 @@ class LibraryService:
         self._recommendation: RecommendationEngine | None = None
 
     def load(self) -> LoadSummary:
+        """先读原文件，再用同一批文档建立倒排索引和推荐用的词频矩阵。"""
         self._loaded = False
         stopwords_path = Path(__file__).resolve().parent.parent / "stopwords.txt"
         try:
@@ -83,6 +92,7 @@ class LibraryService:
         return self._repository.get_document(doc_id)  # type: ignore[union-attr]
 
     def search(self, query: str, mode: str = "word") -> list[SearchResult]:
+        """用 word 查包含全部查询词的文档，或用 phrase 查连续词序列。"""
         self._ensure_loaded()
         return self._search.search(  # type: ignore[union-attr]
             query, self._tokenizer, mode  # type: ignore[arg-type]
@@ -95,6 +105,7 @@ class LibraryService:
         folder_path: str | None = None,
         k: int = 10,
     ) -> FrequencyReport:
+        """doc_id 和 folder_path 选其一；空目录路径表示整个资料库。"""
         self._ensure_loaded()
         if (doc_id is None) == (folder_path is None):
             raise ValueError("doc_id 和 folder_path 必须且只能提供一个")
@@ -115,6 +126,7 @@ class LibraryService:
     def recommend(
         self, doc_id: int, preset: str = "balanced", limit: int = 10
     ) -> RecommendationView:
+        """按指定预设给起点文档找相关资料，limit 限制列表条数。"""
         self._ensure_loaded()
         if limit <= 0:
             raise ValueError("limit 必须为正整数")

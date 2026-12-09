@@ -22,7 +22,7 @@ TEMP_ROOT.mkdir(exist_ok=True)
 
 
 class RealBackendGuiIntegrationTests(unittest.TestCase):
-    @classmethod
+    @classmethod  # 第一个参数 cls 是调用该方法的类。
     def setUpClass(cls) -> None:
         cls.application = QApplication.instance() or QApplication([])
 

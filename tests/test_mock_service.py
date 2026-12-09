@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / "样例资料库"
 
 
 class MockServiceTest(unittest.TestCase):
-    @classmethod
+    @classmethod  # 第一个参数 cls 是调用该方法的类。
     def setUpClass(cls) -> None:
         cls.service = MockLibraryService(ROOT)
         cls.summary = cls.service.load()

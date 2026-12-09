@@ -23,7 +23,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+# 从上一级包的 profile 模块导入本机资料卡和头像相关对象。
 from ..profile import Profile, ProfileStore, default_profile_path
+# 从上一级包的 models 模块导入本文件用到的文档和结果类型。
 from ..models import (
     DocumentView as DocumentModel,
     FrequencyReport,
@@ -32,8 +34,11 @@ from ..models import (
     SearchResult,
     TreeItem,
 )
+# 从上一级包的 theme 模块导入界面主题配置。
 from ..theme import build_qss, THEMES, register_fonts
+# 从上一级包的 usage 模块导入本机阅读记录工具。
 from ..usage import UsageStore, default_usage_path
+# 从当前包的 views 模块导入各功能页面。
 from .views import (
     DirectoryView,
     DocumentView,
@@ -41,9 +46,13 @@ from .views import (
     RecommendView,
     SearchView,
 )
+# 从当前包的 animated 模块导入页面切换控件。
 from .animated import FadeStack
+# 从当前包的 cut_corner 模块导入切角绘制过滤器。
 from .cut_corner import CutCornerFilter
+# 从当前包的 profile_dialog 模块导入资料卡编辑窗口。
 from .profile_dialog import ProfileDialog
+# 从当前包的 widgets 模块导入本文件用到的控件和布局工具。
 from .widgets import (
     ProfileButton,
     RailButton,
@@ -51,6 +60,7 @@ from .widgets import (
     Toast,
     ZoomControl,
 )
+# 从当前包的 zoom_view 模块导入可缩放的工作区控件。
 from .zoom_view import ZoomView
 
 PRESET_CN = {"balanced": "均衡", "structure": "结构优先", "content": "内容优先"}

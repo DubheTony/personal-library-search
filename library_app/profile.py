@@ -13,6 +13,7 @@ from typing import Optional
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 
+# 从当前包的 theme 模块导入主题类型。
 from .theme import Theme
 
 DEFAULT_NAME = "ATLAS"
@@ -20,7 +21,7 @@ MAX_NAME_CHARS = 12
 MAX_NAME_BYTES = 24
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # 按字段生成构造方法，记录预设头像的编号、配色和图形；字段不能重新赋值。
 class AvatarPreset:
     key: str
     name: str
@@ -46,7 +47,7 @@ def default_profile_path() -> Path:
     return Path(__file__).resolve().parents[1] / ".atlas_profile.json"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # 按字段生成构造方法，记录本机资料卡的名称和头像编号；字段不能重新赋值。
 class Profile:
     name: str = DEFAULT_NAME
     avatar: str = DEFAULT_AVATAR

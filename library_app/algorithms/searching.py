@@ -11,10 +11,15 @@ T = TypeVar("T")
 def binary_search(
     items: Sequence[T], target: int, key: Callable[[T], int]
 ) -> int:
-    """返回 key(item) == target 的下标；未找到时返回 -1。"""
+    """从按 key 升序排好的 items 中找 target，返回下标，找不到返回 -1。
+
+    key 说明比较哪个字段，例如倒排项的 doc_id。每轮舍弃一半区间，
+    查找只需 O(log n) 次比较。
+    """
     low = 0
     high = len(items) - 1
     while low <= high:
+        # [low, high] 是还可能含有目标的区间，两端都在区间内。
         middle = (low + high) // 2
         value = key(items[middle])
         if value == target:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+# 从当前包的 algorithms.sorting 模块导入后端排序函数。
 from .algorithms.sorting import merge_sort
+# 从当前包的 models 模块导入本文件用到的文档和结果类型。
 from .models import (
     Document,
     RecommendationItem,
@@ -12,8 +14,11 @@ from .models import (
     ScoreParts,
     WordCount,
 )
+# 从当前包的 relation_graph 模块导入文档关系图。
 from .relation_graph import RelationGraph
+# 从当前包的 structures.hash_table 模块导入自实现哈希表。
 from .structures.hash_table import HashTable
+# 从当前包的 structures.heap 模块导入基于最小堆的 Top-K 选择函数。
 from .structures.heap import select_top_k
 
 _PRESETS = {
@@ -23,23 +28,26 @@ _PRESETS = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # 按字段生成构造方法，记录推荐候选的文档编号及得分；字段不能重新赋值。
 class _Candidate:
     doc_id: int
     score: float
 
 
 class RecommendationEngine:
+    """准备正文的词频和关键词，再由所选预设计算推荐分数和关系图。"""
+
     def __init__(self) -> None:
         self._documents: list[Document] = []
         self._word_to_id: HashTable[str, int] = HashTable()
         self._words: list[str] = []
-        self._term_counts: list[list[int]] = []
+        self._term_counts: list[list[int]] = []  # [doc_id][word_id] 是某词在某篇正文的次数。
         self._word_totals: list[int] = []
         self._top_word_ids: list[list[int]] = []
         self._graph = RelationGraph()
 
     def build(self, documents: list[Document]) -> None:
+        """第一遍给词编号，第二遍用词编号定位矩阵的列并累加词频。"""
         self._documents = documents
         self._word_to_id = HashTable()
         self._words = []
@@ -51,6 +59,7 @@ class RecommendationEngine:
                     self._words.append(token.word)
 
         vocabulary_size = len(self._words)
+        # 每篇文档各建独立的一行，更新某篇的计数不会改到其他文档。
         self._term_counts = [
             [0] * vocabulary_size for _ in range(len(documents))
         ]
@@ -70,6 +79,7 @@ class RecommendationEngine:
     def recommend(
         self, doc_id: int, preset: str, limit: int
     ) -> RecommendationView:
+        """按预设权重计算推荐；返回指定起点的候选列表和局部关系图。"""
         if doc_id < 0 or doc_id >= len(self._documents):
             raise ValueError(f"无效文档编号：{doc_id}")
         if preset not in _PRESETS:
@@ -79,6 +89,7 @@ class RecommendationEngine:
 
         directory_weight, content_weight, keyword_weight = _PRESETS[preset]
         size = len(self._documents)
+        # 推荐列表只显示一个起点，但要给每篇文档建边，所以为所有文档对算分。
         scores = [[0.0] * size for _ in range(size)]
         all_items: list[RecommendationItem] = []
         for source_id in range(size):
@@ -109,7 +120,7 @@ class RecommendationEngine:
                         )
                     )
 
-        top_three: list[list[int]] = [[] for _ in range(size)]
+        top_three: list[list[int]] = [[] for _ in range(size)]  # 图用前三项，和列表的 limit 无关。
         for source_id in range(size):
             candidates = [
                 _Candidate(target_id, scores[source_id][target_id])
@@ -125,6 +136,7 @@ class RecommendationEngine:
         items = merge_sort(items, self._item_before)
         clusters = self._graph.cluster_map()
         center_cluster = clusters.get(doc_id)
+        # replace 返回新结果对象，把关联链和资料簇补进去；原候选对象不变。
         enriched = [
             replace(
                 item,
@@ -142,6 +154,7 @@ class RecommendationEngine:
         )
 
     def _find_top_word_ids(self, vector: list[int]) -> list[int]:
+        """按出现次数取至多十个词，再按词编号排序，供双指针求交。"""
         entries = [
             WordCount(self._words[word_id], count)
             for word_id, count in enumerate(vector)
@@ -156,6 +169,7 @@ class RecommendationEngine:
         return merge_sort(ids, lambda left, right: left < right)
 
     def _directory_score(self, left_id: int, right_id: int) -> float:
+        """按同一直接目录、同一一级目录、其余三个档位给结构分。"""
         left_folder = self._documents[left_id].relative_path.rpartition("/")[0]
         right_folder = self._documents[right_id].relative_path.rpartition("/")[0]
         if left_folder == right_folder:
@@ -167,6 +181,7 @@ class RecommendationEngine:
         return 0.1
 
     def _content_score(self, left_id: int, right_id: int) -> float:
+        """对每个词取两篇中的较小次数，重合总数乘 2 后除以两篇的词项总数。"""
         denominator = self._word_totals[left_id] + self._word_totals[right_id]
         if denominator == 0:
             return 0.0
@@ -178,6 +193,7 @@ class RecommendationEngine:
         return 2.0 * overlap / denominator
 
     def _keyword_score(self, left_id: int, right_id: int) -> tuple[float, list[int]]:
+        """求两份有序关键词编号的交集；即使关键词不足十个，也固定除以十。"""
         left = self._top_word_ids[left_id]
         right = self._top_word_ids[right_id]
         common: list[int] = []
@@ -194,7 +210,7 @@ class RecommendationEngine:
                 right_index += 1
         return len(common) / 10.0, common
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _reason(directory: float, content: float, shared_words: list[str]) -> str:
         if directory == 1.0:
             directory_text = "同一直接父目录"
@@ -205,28 +221,28 @@ class RecommendationEngine:
         shared_text = "、".join(shared_words) if shared_words else "无共同高频词"
         return f"{directory_text}；正文词频重合度 {content:.2f}；共同高频词：{shared_text}"
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _word_better(left: WordCount, right: WordCount) -> bool:
         if left.count != right.count:
             return left.count > right.count
         return left.word < right.word
 
-    @classmethod
+    @classmethod  # 第一个参数 cls 是调用该方法的类。
     def _candidate_better(cls, left: _Candidate, right: _Candidate) -> bool:
         if left.score != right.score:
             return left.score > right.score
         return left.doc_id < right.doc_id
 
-    @classmethod
+    @classmethod  # 第一个参数 cls 是调用该方法的类。
     def _candidate_before(cls, left: _Candidate, right: _Candidate) -> bool:
         return cls._candidate_better(left, right)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _item_better(left: RecommendationItem, right: RecommendationItem) -> bool:
         if left.scores.total != right.scores.total:
             return left.scores.total > right.scores.total
         return left.doc_id < right.doc_id
 
-    @classmethod
+    @classmethod  # 第一个参数 cls 是调用该方法的类。
     def _item_before(cls, left: RecommendationItem, right: RecommendationItem) -> bool:
         return cls._item_better(left, right)

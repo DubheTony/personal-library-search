@@ -5,6 +5,7 @@ from PySide6.QtCore import QEasingCurve, QRect, QTimer, Qt
 from PySide6.QtCore import QPropertyAnimation
 from PySide6.QtWidgets import QStackedWidget, QWidget
 
+# 从上一级包的 theme 模块导入主题类型。
 from ..theme import Theme
 
 

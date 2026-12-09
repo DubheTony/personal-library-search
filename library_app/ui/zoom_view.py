@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+# 从上一级包的 theme 模块导入主题类型。
 from ..theme import Theme
 
 

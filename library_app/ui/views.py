@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+# 从上一级包的 models 模块导入本文件用到的文档和结果类型。
 from ..models import (
     DocumentView as DocModel,
     FrequencyReport,
@@ -51,9 +52,13 @@ from ..models import (
     TreeItem,
     WordCount,
 )
+# 从上一级包的 theme 模块导入主题类型。
 from ..theme import Theme
+# 从当前包的 animated 模块导入页面切换控件。
 from .animated import FadeStack
+# 从当前包的 graph_view 模块导入绘制关系图的控件。
 from .graph_view import GraphViewWidget
+# 从当前包的 widgets 模块导入本文件用到的控件和布局工具。
 from .widgets import ClickableCard, clear_layout
 
 
@@ -87,6 +92,7 @@ def doc_html(doc: DocModel, theme: Theme, title_spans=None, body_spans=None) -> 
     for offset, paragraph in paragraphs:
         local_spans = []
         if body_spans:
+            # 从上一级包的 models 模块导入字符区间 Span。
             from ..models import Span
 
             for span in body_spans:
@@ -648,7 +654,7 @@ class DirectoryView(QWidget):
         if self._preview_doc_id is not None:
             self.c.set_start_for_doc(self._preview_doc_id)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _dash_stat(row: QHBoxLayout, label: str) -> QLabel:
         cell = QFrame()
         cell.setObjectName("DashCell")
@@ -664,7 +670,7 @@ class DirectoryView(QWidget):
         row.addWidget(cell, 1)
         return value
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _mark(text: str) -> str:
         return (
             '<span style="background-color:#FFF4A3;color:#161616;'
@@ -845,7 +851,7 @@ class DirectoryView(QWidget):
         if toast is not None:
             toast.show_message("已清除打开记录")
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _format_relative(last: str | None) -> str:
         if not last:
             return ""
@@ -1078,7 +1084,7 @@ class SearchView(QWidget):
     def _snippet_html(self, result: SearchResult) -> str:
         return html_with_spans(result.snippet, result.snippet_spans, self._theme)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _hit_positions(result: SearchResult) -> str:
         by_field: dict[str, list[int]] = {}
         for hit in result.hits:
@@ -1565,7 +1571,7 @@ class SortAnimWidget(QWidget):
     def is_playing(self) -> bool:
         return self._playing
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _key(item: tuple[str, int]) -> tuple[int, str]:
         return (-item[1], item[0])
 
@@ -2342,7 +2348,7 @@ class RecommendView(QWidget):
         body_lay.addWidget(graph_card, 2)
 
     # ---------- 数据 ----------
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _insight_stat(row: QHBoxLayout, label: str) -> QLabel:
         cell = QFrame()
         cell.setObjectName("InsightStat")
@@ -2358,7 +2364,7 @@ class RecommendView(QWidget):
         row.addWidget(cell, 1)
         return value
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _tag_label(text: str, hot: bool = False) -> QLabel:
         label = QLabel(text)
         label.setObjectName("RecTagHot" if hot else "RecTag")
@@ -2371,7 +2377,7 @@ class RecommendView(QWidget):
             layout.addWidget(self._tag_label(text, hot=index == 0))
         layout.addStretch(1)
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _directory_tag(score: float) -> str:
         if score >= 0.95:
             return "同一直接目录"
@@ -2647,7 +2653,7 @@ class RecommendView(QWidget):
             parts.append(f" → {segment.basis} → 《{node.title}》")
         self.why_path.setText("".join(parts))
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _format_relative(last: str | None) -> str:
         if not last:
             return ""

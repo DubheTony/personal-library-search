@@ -5,7 +5,9 @@ from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Si
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+# 从上一级包的 profile 模块导入本机资料卡和头像相关对象。
 from ..profile import Profile, paint_avatar
+# 从上一级包的 theme 模块导入界面主题配置。
 from ..theme import THEME_ORDER, THEMES, Theme
 
 

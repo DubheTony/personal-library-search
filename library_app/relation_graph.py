@@ -1,4 +1,4 @@
-"""邻接表有向图；提供当前中心文档的两跳 BFS 展示子图。"""
+"""邻接表保存文档关系，供两跳子图、关联链和资料簇使用。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,9 @@ import heapq
 from collections import deque
 from dataclasses import dataclass
 
+# 从当前包的 algorithms.sorting 模块导入快速排序。
 from .algorithms.sorting import quick_sort
+# 从当前包的 models 模块导入本文件用到的文档和结果类型。
 from .models import (
     AssocPath,
     Document,
@@ -16,17 +18,22 @@ from .models import (
     PathNode,
     PathSegment,
 )
+# 从当前包的 structures.queue 模块导入自实现的队列。
 from .structures.queue import Queue
 
 
-@dataclass
+@dataclass  # 按字段生成构造方法，记录图的一条出边及关系类型。
 class GraphConnection:
+    """一条出边；同目录和推荐可以同时成立。"""
+
     target_id: int
     has_structure: bool = False
     recommended: bool = False
 
 
 class RelationGraph:
+    """文档编号就是节点编号，邻接表的每一项存该文档的所有出边。"""
+
     def __init__(self) -> None:
         self._documents: list[Document] = []
         self._scores: list[list[float]] = []
@@ -38,6 +45,7 @@ class RelationGraph:
         scores: list[list[float]],
         top_three: list[list[int]],
     ) -> None:
+        """同一直接目录加双向结构边；每个文档的前三推荐加有向边。"""
         self._documents = documents
         self._scores = scores
         size = len(documents)
@@ -57,11 +65,12 @@ class RelationGraph:
                     self._add_connection(source_id, target_id, recommended=True)
 
     def extract(self, center_id: int) -> GraphView:
+        """用自实现队列做 BFS，选中心周围两跳，每层最多保留十篇。"""
         size = len(self._documents)
         if center_id < 0 or center_id >= size:
             raise ValueError(f"无效图中心文档编号：{center_id}")
 
-        hops = [-1] * size
+        hops = [-1] * size  # -1 表示尚未选中。
         excluded = [False] * size
         layers: list[list[int]] = [[], [], []]
         hops[center_id] = 0
@@ -74,6 +83,7 @@ class RelationGraph:
             source_hop = hops[source_id]
             if source_hop >= 2:
                 continue
+            # 同一个节点的邻居按关联分和编号处理，保证截断时的顺序一致。
             connections = quick_sort(
                 self._adjacency[source_id],
                 lambda left, right: self._neighbor_before(source_id, left, right),
@@ -84,6 +94,7 @@ class RelationGraph:
                 if hops[target_id] >= 0 or excluded[target_id]:
                     continue
                 if len(layers[next_hop]) >= 10:
+                    # 已因层上限被略过的节点，不从另一条较长路径补进下一层。
                     excluded[target_id] = True
                     continue
                 hops[target_id] = next_hop
@@ -106,7 +117,7 @@ class RelationGraph:
             for doc_id in ordered_ids
         ]
         edges: list[GraphEdge] = []
-        # Return the induced graph on visible nodes, not only BFS discovery edges.
+        # 返回所选节点之间的全部现有边，不只返回 BFS 第一次发现节点时走的边。
         for low_id in range(size):
             if not visible[low_id]:
                 continue
@@ -137,12 +148,13 @@ class RelationGraph:
 
     # ---------- 资料簇与关联链 ----------
     def cluster_map(self) -> dict[int, int]:
-        """按无向关联边求连通分量，孤立文档单独成簇。"""
+        """用并查集合并无向连通分量，每个孤立文档自己成簇。"""
         size = len(self._documents)
-        parent = list(range(size))
+        parent = list(range(size))  # 开始时每个节点都是自己所在集合的根。
         rank = [0] * size
 
         def find(node: int) -> int:
+            # 逐级找根，同时把访问到的节点指向祖父，缩短后续查找的路径。
             while parent[node] != node:
                 parent[node] = parent[parent[node]]
                 node = parent[node]
@@ -152,6 +164,7 @@ class RelationGraph:
             root_left, root_right = find(left), find(right)
             if root_left == root_right:
                 return
+            # 把秩较小的根挂到秩较大的根下，避免集合树增长太快。
             if rank[root_left] < rank[root_right]:
                 root_left, root_right = root_right, root_left
             parent[root_right] = root_left
@@ -183,7 +196,7 @@ class RelationGraph:
             "dijkstra": self._dijkstra_path(center_id, target_id),
         }
 
-    @staticmethod
+    @staticmethod  # 不接收 self，只用显式传入的参数。
     def _empty_path() -> AssocPath:
         return AssocPath(nodes=[], segments=[], total_cost=0.0, hops=0)
 
@@ -209,6 +222,7 @@ class RelationGraph:
         )
 
     def _bfs_path(self, center_id: int, target_id: int) -> AssocPath:
+        """用标准库 deque 按层走原图的出边，只找两跳以内的最少跳数路径。"""
         size = len(self._documents)
         if not (0 <= center_id < size and 0 <= target_id < size):
             return self._empty_path()
@@ -251,12 +265,14 @@ class RelationGraph:
         )
 
     def _dijkstra_path(self, center_id: int, target_id: int) -> AssocPath:
+        """用独立的无向加权图找总代价最小的关联链，不限制跳数。"""
         size = len(self._documents)
         if not (0 <= center_id < size and 0 <= target_id < size):
             return self._empty_path()
         if center_id == target_id:
             return self._empty_path()
 
+        # 用无序文档对去重，再把每对关系写成两条等价的带权边。
         adjacency: list[list[tuple[int, float, str]]] = [[] for _ in range(size)]
         seen: set[tuple[int, int]] = set()
         for source_id, connections in enumerate(self._adjacency):

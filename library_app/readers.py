@@ -11,16 +11,22 @@ from docx.text.paragraph import Paragraph
 
 
 class DocumentReader:
+    """读取器的共同接口；子类按文件格式返回 (标题, 正文)。"""
+
     def read(self, path: Path) -> tuple[str, str]:
         raise NotImplementedError
 
 
 class TextReader(DocumentReader):
+    """纯文本以文件名为标题，正文按 UTF-8 读取。"""
+
     def read(self, path: Path) -> tuple[str, str]:
         return path.stem, path.read_text(encoding="utf-8")
 
 
 class MarkdownReader(DocumentReader):
+    """取第一个代码块之外的一级标题，正文保留内容文字，去掉常见标记。"""
+
     _heading = re.compile(r"^\s{0,3}#\s+(.*)$")
     _fence = re.compile(r"^\s{0,3}(```+|~~~+)")
     _image = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
@@ -71,11 +77,14 @@ class MarkdownReader(DocumentReader):
 
 
 class WordReader(DocumentReader):
+    """依 Word 中的顺序读取段落和表格，单元格之间用制表符分隔。"""
+
     def read(self, path: Path) -> tuple[str, str]:
         document = OpenDocument(path)
         title = path.stem
         text_blocks: list[str] = []
 
+        # 逐块处理能保留“段落、表格、段落”的顺序，不把表格统一移到末尾。
         for block in document.iter_inner_content():
             if isinstance(block, Paragraph):
                 if block.text.strip():

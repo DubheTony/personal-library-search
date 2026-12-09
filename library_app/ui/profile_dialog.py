@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+# 从上一级包的 profile 模块导入本机资料卡和头像相关对象。
 from ..profile import (
     AVATAR_BY_KEY,
     AVATAR_PRESETS,
@@ -25,6 +26,7 @@ from ..profile import (
     paint_avatar,
     validate_name,
 )
+# 从上一级包的 theme 模块导入主题类型。
 from ..theme import Theme
 
 

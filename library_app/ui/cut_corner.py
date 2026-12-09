@@ -5,6 +5,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint
 from PySide6.QtGui import QPolygon, QRegion
 from PySide6.QtWidgets import QPushButton, QWidget
 
+# 从当前包的 widgets 模块导入可点击卡片。
 from .widgets import ClickableCard
 
 CUT = 7

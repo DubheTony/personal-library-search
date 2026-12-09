@@ -10,7 +10,7 @@ from pathlib import Path
 from string import Template
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # 按字段生成构造方法，记录一套界面皮肤的颜色和字体；字段不能重新赋值。
 class Theme:
     key: str
     name: str
