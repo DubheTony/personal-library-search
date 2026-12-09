@@ -2,6 +2,12 @@
 
 This repository contains the code, sample data, and tests for a data structures course project. The program uses a local personal library as its application domain. It reads Markdown, UTF-8 plain text, and Word documents, and applies data structures and search and sorting algorithms to directory traversal, full-text search, word-frequency analysis, and document relationships.
 
+## Screenshots
+
+![Library overview](screenshot-dashboard.png)
+
+![Related reading and relationship graph](screenshot.png)
+
 ## Data structures and algorithms
 
 | Course topic | Implementation | Use in the program |
