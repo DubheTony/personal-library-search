@@ -1,6 +1,6 @@
 # Personal Library Search | Data Structures Coursework
 
-This repository contains the code, sample data, and tests for a data structures course project. The program uses a local personal library as its application domain. It reads Markdown, UTF-8 plain text, and Word documents, and applies data structures and search and sorting algorithms to directory traversal, full-text search, word-frequency analysis, and document relationships.
+This repository contains the code, sample data, and tests for a data structures course project. The program uses a local personal library as its application domain. It reads Markdown, UTF-8 plain text, and Word documents, and applies data structures and search and sorting algorithms to directory traversal, full-text search, word-frequency analysis, and document relationships. The repository also includes the complete course project documentation, from topic selection and task allocation through development and the final presentation.
 
 [Proposal and work breakdown](docs/proposal.md) · [Development design and interfaces](docs/design.md) · [Algorithm index](docs/algorithms.md) · [Technical Q&A](docs/qa.md) · [Interactive presentation](docs/demo.html) (Chinese; open locally after downloading the repository)
 
