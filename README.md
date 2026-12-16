@@ -2,6 +2,8 @@
 
 本仓库包含一项数据结构课程大作业的代码、样例资料和测试。程序以本地个人资料库为应用场景，读取 Markdown、UTF-8 纯文本和 Word 文档，将数据结构与查找、排序算法用于目录遍历、全文检索、词频统计和文档关联。
 
+[选题方案与分工](docs/proposal.md) · [开发阶段的技术设计与接口约定](docs/design.md) · [算法与代码索引](docs/algorithms.md) · [技术问答](docs/qa.md) · [汇报演示](docs/demo.html)（下载仓库后用浏览器打开）
+
 ## 界面截图
 
 ![资料库概览](screenshot-dashboard.png)
